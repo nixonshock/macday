@@ -559,6 +559,22 @@ final class PlannerStore: ObservableObject {
         UserDefaults.standard.set(tagsExpanded, forKey: Self.tagsExpandedKey)
     }
 
+    /// Tasks due that day that have a time-of-day — they belong in the grid.
+    func timedTasksOn(_ day: Date) -> [TaskCard] {
+        guard showReminders else { return [] }
+        let calendar = Calendar.current
+        return filtered(tasksOn(day, includingOverdue: calendar.isDateInToday(day)))
+            .filter { $0.hasTime }
+    }
+
+    /// Tasks due that day without a time — they live in the all-day strip.
+    func untimedTasksOn(_ day: Date) -> [TaskCard] {
+        guard showReminders else { return [] }
+        let calendar = Calendar.current
+        return filtered(tasksOn(day, includingOverdue: calendar.isDateInToday(day)))
+            .filter { !$0.hasTime }
+    }
+
     func allDayEventsOn(_ day: Date) -> [EventCard] {
         eventsOn(day).filter { $0.isAllDay }
     }
@@ -603,6 +619,18 @@ final class PlannerStore: ObservableObject {
         if !calendar.isDate(start, equalTo: visibleMonth, toGranularity: .month) {
             visibleMonth = Self.monthStart(start)
         }
+        loadWindowEvents()
+    }
+
+    /// The toolbar's Today button: re-anchor the calendar on today, clear the
+    /// search and refresh, without changing which view you're in.
+    func jumpToToday() {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        selectedDay = today
+        visibleMonth = Self.monthStart(today)
+        searchText = ""
+        reload()
         loadWindowEvents()
     }
 

@@ -97,8 +97,7 @@ struct RootView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    store.searchText = ""
-                    store.reload()
+                    store.jumpToToday()
                 } label: {
                     Label("Today", systemImage: "sun.max")
                         .labelStyle(.titleAndIcon)

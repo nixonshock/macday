@@ -292,7 +292,9 @@ struct CalendarView: View {
             .padding(.vertical, 2)
 
             // Only take a row when there is actually an all-day event.
-            if days.contains(where: { !store.allDayEventsOn($0).isEmpty }) {
+            if days.contains(where: {
+                !store.allDayEventsOn($0).isEmpty || !store.untimedTasksOn($0).isEmpty
+            }) {
                 allDayRow(days: days)
                 Divider()
             }
@@ -346,21 +348,15 @@ struct CalendarView: View {
 
             ForEach(days, id: \.self) { day in
                 let allDay = store.allDayEventsOn(day)
+                let untimed = store.untimedTasksOn(day)
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(allDay) { event in
-                        Text(event.title)
-                            .font(.system(size: 9, weight: .medium))
-                            .lineLimit(1)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(event.color.opacity(0.85))
-                            )
+                        stripChip(event.title, color: event.color, icon: nil)
                     }
-                    if allDay.isEmpty {
+                    ForEach(untimed) { task in
+                        stripChip(task.title, color: task.listColor, icon: "checklist")
+                    }
+                    if allDay.isEmpty && untimed.isEmpty {
                         Color.clear.frame(height: 4)
                     }
                 }
@@ -369,6 +365,26 @@ struct CalendarView: View {
             }
         }
         .padding(.bottom, 4)
+    }
+
+    private func stripChip(_ title: String, color: Color, icon: String?) -> some View {
+        HStack(spacing: 2) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 7, weight: .semibold))
+            }
+            Text(title)
+                .font(.system(size: 9, weight: .medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(color.opacity(0.85))
+        )
     }
 
     private var hourGutter: some View {
@@ -408,7 +424,11 @@ struct CalendarView: View {
         .overlay(alignment: .topLeading) {
             ForEach(events) { event in
                 eventBlock(event, on: day)
-                    .offset(y: offsetY(event, on: day))
+                    .offset(y: offsetY(event.start, on: day))
+            }
+            ForEach(store.timedTasksOn(day)) { task in
+                taskBlock(task)
+                    .offset(y: offsetY(task.due ?? day, on: day))
             }
         }
         .overlay(alignment: .leading) {
@@ -449,9 +469,40 @@ struct CalendarView: View {
         return CGFloat(date.timeIntervalSince(dayStart) / 60)
     }
 
-    private func offsetY(_ event: EventCard, on day: Date) -> CGFloat {
-        let minutes = minutesFromGridStart(event.start, on: day)
+    private func offsetY(_ date: Date, on day: Date) -> CGFloat {
+        let minutes = minutesFromGridStart(date, on: day)
         return max(0, minutes * (rowHeight / 60))
+    }
+
+    /// A reminder with a time, drawn like an appointment but tinted by its list.
+    private func taskBlock(_ task: TaskCard) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 3) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 8, weight: .semibold))
+                Text(task.title)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(2)
+            }
+            if let due = task.due {
+                Text(due.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 9))
+                    .opacity(0.85)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 24, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(task.listColor.opacity(0.9))
+        )
+        .padding(.horizontal, 2)
+        .onTapGesture(count: 2) { store.openInspector(task.id) }
+        .help(task.title + " · " + (task.due?.formatted(date: .omitted, time: .shortened) ?? ""))
     }
 
     private func blockHeight(_ event: EventCard) -> CGFloat {
@@ -462,19 +513,53 @@ struct CalendarView: View {
     // MARK: - Agenda
 
     private var agendaBody: some View {
-        let sections = store.weekDays.map { day -> TaskSection in
-            let tasks = store.filtered(
-                store.sortedForList(store.tasksOn(day, includingOverdue: calendar.isDateInToday(day)))
-            )
-            return TaskSection(
-                id: "agenda-\(day.timeIntervalSince1970)",
-                title: day.formatted(.dateTime.weekday(.wide)),
-                subtitle: day.formatted(.dateTime.month(.abbreviated).day()),
-                tint: .accentColor,
-                cards: tasks,
-                add: { title in store.addTask(title: title, due: day, listID: nil) }
-            )
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                ForEach(store.weekDays, id: \.self) { day in
+                    agendaDay(day)
+                }
+            }
+            .padding(18)
         }
-        return TaskSectionsView(sections: sections, showsDate: false)
+    }
+
+    private func agendaDay(_ day: Date) -> some View {
+        let events = store.eventsOn(day)
+        let tasks = store.filtered(
+            store.sortedForList(store.tasksOn(day, includingOverdue: calendar.isDateInToday(day)))
+        )
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(day.formatted(.dateTime.weekday(.wide)))
+                    .font(.system(size: 17, weight: .semibold))
+                Text(day.formatted(.dateTime.month(.abbreviated).day()))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                if !events.isEmpty || !tasks.isEmpty {
+                    Text("\(events.count + tasks.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            ForEach(events) { event in
+                EventCardView(event: event, showsDate: false)
+            }
+            ForEach(tasks) { task in
+                TaskCardView(task: task, column: store.column(for: task), showsDate: false)
+            }
+            if events.isEmpty && tasks.isEmpty {
+                Text("Nothing scheduled.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 2)
+            }
+
+            InlineAddTask(placeholder: "Add task") { title in
+                store.addTask(title: title, due: day, listID: nil)
+            }
+        }
     }
 }
