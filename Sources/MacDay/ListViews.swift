@@ -285,18 +285,19 @@ struct AllTasksView: View {
     @EnvironmentObject var store: PlannerStore
 
     var body: some View {
-        let sections: [TaskSection] = store.lists.compactMap { list -> TaskSection? in
+        // Every list gets a section and its own add field — an empty list you
+        // cannot add to is a dead end, so they are kept rather than hidden.
+        let sections: [TaskSection] = store.lists.map { list in
             let cards = store.filtered(
                 store.sortedForList(store.allTaskCards.filter { $0.listID == list.id })
             )
-            guard !cards.isEmpty else { return nil }
             return TaskSection(
                 id: list.id,
                 title: list.title,
                 subtitle: nil,
                 tint: list.color,
                 cards: cards,
-                add: nil
+                add: { title in store.addTask(title: title, due: nil, listID: list.id) }
             )
         }
 
