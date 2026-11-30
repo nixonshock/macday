@@ -402,9 +402,9 @@ struct TaskCardView: View {
                         .font(.caption)
                         .foregroundStyle(store.isOverdue(task) ? Color.red : Color.secondary)
                 }
-                if !task.tags.isEmpty {
+                if !tags.isEmpty {
                     HStack(spacing: 4) {
-                        ForEach(task.tags, id: \.self) { tag in
+                        ForEach(tags, id: \.self) { tag in
                             Button {
                                 store.searchText = ""
                                 store.select(.tag(tag))
@@ -517,6 +517,10 @@ struct TaskCardView: View {
             Button("Mark as Done") { complete() }
             Button("Delete", role: .destructive) { store.delete(task.id) }
         }
+    }
+
+    private var tags: [String] {
+        store.tags(for: task)
     }
 
     private var metaText: String? {

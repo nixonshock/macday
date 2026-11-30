@@ -363,7 +363,7 @@ struct TagDetailView: View {
 
     var body: some View {
         let cards = store.filtered(
-            store.sortedForList(store.allTaskCards.filter { $0.tags.contains(tag) })
+            store.sortedForList(store.allTaskCards.filter { store.tags(for: $0).contains(tag) })
         )
         let sections: [TaskSection] = store.lists.compactMap { list -> TaskSection? in
             let mine = cards.filter { $0.listID == list.id }

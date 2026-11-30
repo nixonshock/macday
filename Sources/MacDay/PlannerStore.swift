@@ -38,6 +38,11 @@ final class PlannerStore: ObservableObject {
     /// Sidebar section disclosure.
     @Published var listsExpanded = true
     @Published var tagsExpanded = true
+
+    /// Reminders' own tags (read through ReminderKit), keyed by reminder id.
+    @Published private(set) var appleTags: [String: [String]] = [:]
+    /// Set when the private bridge is unavailable, for the sidebar hint.
+    @Published private(set) var appleTagsUnavailable: String?
     /// Task shown in the inspector panel (nil = panel closed).
     @Published var inspectedTaskID: String?
 
@@ -56,6 +61,8 @@ final class PlannerStore: ObservableObject {
     let eventStore = EKEventStore()
     private var observers: [NSObjectProtocol] = []
     private var reloadGeneration = 0
+    private let tagBridge = ReminderKitTags()
+    private var tagGeneration = 0
 
     private static let selectionKey = "sidebarSelection"
     private static let selectedCalendarKey = "selectedEventCalendarID"
@@ -231,6 +238,7 @@ final class PlannerStore: ObservableObject {
         guard reminderAccess == .granted else {
             tasks = [:]
             lists = []
+            appleTags = [:]
             return
         }
 
@@ -238,6 +246,7 @@ final class PlannerStore: ObservableObject {
 
         guard showReminders else {
             tasks = [:]
+            appleTags = [:]
             return
         }
 
@@ -250,6 +259,7 @@ final class PlannerStore: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, generation == self.reloadGeneration else { return }
                 self.apply(cards, bounds: b)
+                self.loadAppleTags(for: cards)
             }
         }
     }
@@ -395,7 +405,7 @@ final class PlannerStore: ObservableObject {
         case .list(let id):
             return cards.filter { $0.listID == id }
         case .tag(let value):
-            return cards.filter { $0.tags.contains(value) }
+            return cards.filter { tags(for: $0).contains(value) }
         default:
             return cards
         }
@@ -414,7 +424,7 @@ final class PlannerStore: ObservableObject {
         case .list(let id):
             return filtered(allTaskCards.filter { $0.listID == id }).count
         case .tag(let value):
-            return filtered(allTaskCards.filter { $0.tags.contains(value) }).count
+            return filtered(allTaskCards.filter { tags(for: $0).contains(value) }).count
         }
     }
 
@@ -614,16 +624,83 @@ final class PlannerStore: ObservableObject {
 
     /// Every tag in use, plus the ones on the inspected card.
     var tagPool: [String] {
-        var set = Set(tasks.values.flatMap { $0.flatMap(\.tags) })
+        var set = Set(tasks.values.flatMap { $0.flatMap { tags(for: $0) } })
         if let id = inspectedTaskID, let card = task(id) {
-            set.formUnion(card.tags)
+            set.formUnion(tags(for: card))
         }
         return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     /// All tags currently in use, for the tag menu.
     var allTags: [String] {
-        let set = Set(tasks.values.flatMap { $0.flatMap(\.tags) })
+        var set = Set(tasks.values.flatMap { $0.flatMap { tags(for: $0) } })
+        for names in appleTags.values { set.formUnion(names) }
+        return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    // MARK: - Apple Reminders tags
+
+    /// `defaults write com.nixonshock.MacDay appleTagsEnabled -bool NO` disables
+    /// the private-API read without a rebuild.
+    private var appleTagsEnabled: Bool {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "appleTagsEnabled") == nil { return true }
+        return defaults.bool(forKey: "appleTagsEnabled")
+    }
+
+    /// Reads Reminders' native tags off the main thread — one ReminderKit fetch
+    /// per reminder, cached so a refresh only pays for new ids.
+    private func loadAppleTags(for cards: [TaskCard]) {
+        guard appleTagsEnabled else {
+            appleTags = [:]
+            appleTagsUnavailable = "Reading Reminders tags is turned off"
+            return
+        }
+        guard tagBridge.prepare() else {
+            appleTags = [:]
+            appleTagsUnavailable = tagBridge.unavailableReason ?? "Reminders tags unavailable"
+            return
+        }
+        appleTagsUnavailable = nil
+
+        let ids = cards.map(\.id)
+        let known = Set(appleTags.keys).union(tagCache.keys)
+        let missing = ids.filter { !known.contains($0) }
+
+        tagGeneration += 1
+        let generation = tagGeneration
+        let bridge = tagBridge
+        let cached = appleTags.merging(tagCache) { current, _ in current }
+
+        guard !missing.isEmpty else {
+            appleTags = cached.filter { ids.contains($0.key) }
+            tagCache = cached
+            return
+        }
+
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var found: [String: [String]] = [:]
+            for id in missing {
+                if let names = bridge.tagNames(for: id), !names.isEmpty {
+                    found[id] = names
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self, generation == self.tagGeneration else { return }
+                self.tagCache = self.tagCache.merging(found) { _, new in new }
+                var merged = cached
+                merged.merge(found) { _, new in new }
+                self.appleTags = merged.filter { ids.contains($0.key) }
+            }
+        }
+    }
+
+    private var tagCache: [String: [String]] = [:]
+
+    /// Every tag on a card: Reminders' own tags plus MacDay's metadata tags.
+    func tags(for card: TaskCard) -> [String] {
+        var set = Set(card.tags)
+        if let native = appleTags[card.id] { set.formUnion(native) }
         return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
