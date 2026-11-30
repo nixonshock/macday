@@ -212,9 +212,6 @@ struct ColumnView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .lineLimit(1)
                     .layoutPriority(1)
-                if store.showReminders {
-                    addButton
-                }
                 Spacer(minLength: 4)
                 if !tasks.isEmpty {
                     Text("\(tasks.count)")
@@ -228,7 +225,6 @@ struct ColumnView: View {
 
             ScrollView {
                 VStack(spacing: 10) {
-                    if ui.isAdding { addField }
                     ForEach(events) { event in
                         EventCardView(event: event)
                     }
@@ -237,7 +233,7 @@ struct ColumnView: View {
                             .transition(.asymmetric(insertion: .opacity,
                                                     removal: .opacity.combined(with: .scale(scale: 0.95))))
                     }
-                    if tasks.isEmpty && events.isEmpty && !ui.isAdding {
+                    if tasks.isEmpty && events.isEmpty {
                         Text(emptyMessage)
                             .font(.callout)
                             .foregroundStyle(.secondary)
@@ -246,7 +242,14 @@ struct ColumnView: View {
                     }
                 }
                 .padding(.horizontal, 14)
-                .padding(.bottom, 14)
+                .padding(.bottom, 10)
+            }
+
+            // Always-on quick add, so a task is one click away in any column.
+            if store.showReminders {
+                addField
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -283,25 +286,6 @@ struct ColumnView: View {
         return column.emptyText
     }
 
-    private var addButton: some View {
-        Button(action: startAdding) {
-            HStack(spacing: 4) {
-                Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .bold))
-                Text("Add task")
-                    .font(.callout.weight(.medium))
-            }
-            .foregroundStyle(column.accent)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(column.accent.opacity(0.14)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help(column == .today ? "Add task (⌘N)" : column == .tomorrow ? "Add task (⇧⌘N)" : "Add task")
-    }
-
     private var addField: some View {
         HStack(spacing: 10) {
             Image(systemName: "circle")
@@ -315,18 +299,17 @@ struct ColumnView: View {
                     ui.newTitle = ""
                     fieldFocused = true
                 }
-                .onExitCommand { stopAdding() }
+                .onExitCommand {
+                    ui.newTitle = ""
+                    fieldFocused = false
+                }
         }
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color(nsColor: .textBackgroundColor))
         )
-        .onChange(of: fieldFocused) { focused in
-            if !focused && ui.newTitle.trimmingCharacters(in: .whitespaces).isEmpty {
-                ui.isAdding = false
-            }
-        }
+
     }
 
     private func startAdding() {
@@ -334,11 +317,6 @@ struct ColumnView: View {
         DispatchQueue.main.async { fieldFocused = true }
     }
 
-    private func stopAdding() {
-        ui.newTitle = ""
-        ui.isAdding = false
-        fieldFocused = false
-    }
 }
 
 // MARK: - Cards
@@ -396,6 +374,9 @@ struct TaskCardView: View {
                         .strikethrough(ui.checked)
                         .foregroundStyle(ui.checked ? Color.secondary : Color.primary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Rectangle())
+                        .onTapGesture { startRename() }
+                        .help("Click to rename")
                 }
                 if let meta = metaText {
                     Label(meta, systemImage: metaIcon)
