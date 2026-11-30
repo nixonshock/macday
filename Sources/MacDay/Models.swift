@@ -301,19 +301,25 @@ struct DayBounds {
     let startToday: Date
     let startTomorrow: Date
     let startDayAfter: Date
+    /// First day that belongs in Someday: today + 15, so "within 14 days" (today
+    /// through today+14) stays in Upcoming.
+    let upcomingCutoff: Date
 
     init(now: Date = Date(), calendar: Calendar = .current) {
         startToday = calendar.startOfDay(for: now)
         startTomorrow = calendar.date(byAdding: .day, value: 1, to: startToday)!
         startDayAfter = calendar.date(byAdding: .day, value: 2, to: startToday)!
+        upcomingCutoff = calendar.date(byAdding: .day, value: 15, to: startToday)!
     }
 
-    /// Overdue reminders land in Today; anything after tomorrow lands in Upcoming.
+    /// Overdue lands in Today, tomorrow in Tomorrow, the following 14 days in
+    /// Upcoming. Anything further out — or undated — falls back to Someday.
     func column(for due: Date?) -> Column {
         guard let due else { return .someday }
         if due < startTomorrow { return .today }
         if due < startDayAfter { return .tomorrow }
-        return .upcoming
+        if due < upcomingCutoff { return .upcoming }
+        return .someday
     }
 
     /// The date a card gets when dropped into a column.

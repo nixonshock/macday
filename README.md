@@ -38,8 +38,8 @@ Requires macOS 13 Ventura or later.
 |---|---|---|
 | Today | due today **and anything overdue** (shown in red) | today (keeps its time, if any) |
 | Tomorrow | due tomorrow | tomorrow |
-| Upcoming | due the day after tomorrow or later | the day after tomorrow |
-| Someday | no due date | clears the date |
+| Upcoming | due within the next 14 days (day after tomorrow → today+14) | the day after tomorrow |
+| Someday | due more than 14 days out, or no due date | clears the date |
 
 - **Add:** "+ Add task" next to a column title, type, Enter (stays open for the next one; Esc closes). ⌘N = Today, ⇧⌘N = Tomorrow.
 - **Complete:** click the circle; completed in Reminders everywhere, including your iPhone.

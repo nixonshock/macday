@@ -304,7 +304,9 @@ final class PlannerStore: ObservableObject {
         // Upcoming spans many days, so show the next handful of appointments
         // with their dates rather than everything out to the fetch limit.
         result[.upcoming] = Array(
-            rangeEvents.filter { $0.start >= b.startDayAfter }.prefix(6)
+            rangeEvents
+                .filter { $0.start >= b.startDayAfter && $0.start < b.upcomingCutoff }
+                .prefix(6)
         )
         events = result
     }
