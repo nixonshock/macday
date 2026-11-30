@@ -63,6 +63,7 @@ struct RootView: View {
         .onExitCommand {
             if store.inspectedTaskID != nil { store.closeInspector() }
         }
+        .modifier(KeyboardMonitor())
     }
 
     private var main: some View {
@@ -625,5 +626,59 @@ struct EventCardView: View {
         let end = event.end.formatted(date: .omitted, time: .shortened)
         let range = "\(start) – \(end)"
         return showsDate ? day + " · " + range : range
+    }
+}
+
+// MARK: - Keyboard shortcuts
+
+/// Escape closes the Details panel; the arrow keys page the calendar.
+///
+/// SwiftUI's `.onExitCommand` only fires when something inside the view holds
+/// focus, which is not the case straight after clicking a card — so the keys are
+/// read at the AppKit level, and typing always wins.
+struct KeyboardMonitor: ViewModifier {
+    @EnvironmentObject var store: PlannerStore
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { install() }
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+            }
+    }
+
+    private func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let escape = event.keyCode == 53
+            let leftArrow = event.keyCode == 123
+            let rightArrow = event.keyCode == 124
+
+            if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView {
+                // Never steal a keystroke from a field being edited, except
+                // Escape, which commits the edit and closes Details.
+                if escape, store.inspectedTaskID != nil {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    store.closeInspector()
+                    return nil
+                }
+                return event
+            }
+
+            if escape, store.inspectedTaskID != nil {
+                store.closeInspector()
+                return nil
+            }
+
+            if store.selection == .calendar,
+               event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                if leftArrow { store.shiftPeriod(-1); return nil }
+                if rightArrow { store.shiftPeriod(1); return nil }
+            }
+
+            return event
+        }
     }
 }
