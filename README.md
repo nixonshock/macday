@@ -1,6 +1,6 @@
 # MacDay
 
-One board — Today, Tomorrow, Upcoming, Someday — fed straight from Apple Reminders and Calendar.
+A sidebar of views over Apple Reminders and Calendar: a four-column day board, the next five days, every task, a month calendar, one list at a time, or one tag at a time. Nothing is stored in its own database — the app is a view over EventKit, so every change lands on your iPhone too.
 
 ## Install (about 2 minutes)
 
@@ -17,7 +17,20 @@ Click **Allow** (Full Access) for Reminders and Calendar on first launch.
 
 Requires macOS 13 Ventura or later.
 
-## How it behaves
+## Views
+
+| Sidebar item | What it shows | Shortcut |
+|---|---|---|
+| **My Day** | the four-column board below | ⌘1 |
+| **Next 5 Days** | today → +4, one section per day, with that day's events | ⌘2 |
+| **All Tasks** | every open task, grouped by Reminders list | ⌘3 |
+| **Calendar** | month grid with per-day task/event counts + the selected day's agenda | ⌘4 |
+| **My Lists** | one row per Reminders list, with a count; click to see just that list | — |
+| **Tags** | one row per `#tag` in use; click to see everything carrying it | — |
+
+⌃⌘S hides the sidebar. In the calendar, click a day for its agenda, page months with ‹ ›, and add a task straight onto the selected day.
+
+## The board
 
 | Column | What lands there | Dropping a card here sets due date to |
 |---|---|---|
@@ -31,9 +44,10 @@ Requires macOS 13 Ventura or later.
 - **Priority:** right-click → Priority. High / Medium / Low map onto Apple's own priority field, so they show up in Reminders as `!!` / `!` and sort first within a day. A coloured bar on the card's left edge shows it.
 - **Flag:** click the flag on a card (appears on hover) or right-click → Flag. Use the **Flagged** toolbar toggle to see only flagged tasks.
 - **Tags:** right-click → Edit Tags, type `work, bills`. They appear as `#chips`; click a chip to filter the board by it. Search matches tags too.
-- **Lists:** the toolbar picker filters the board to one Reminders list or All Lists. It's remembered between launches, and new tasks land in the list you're viewing.
+- **Lists:** pick a list in the sidebar. New tasks land in the list you're viewing — on the board, that's Reminders' default list.
 - **Events:** today's and tomorrow's calendar events show at the top of those columns, read-only.
-- ⌘R refreshes; the board also refreshes on any Reminders/Calendar change, when the app comes to front, and at midnight.
+- **Tag chips:** clicking a `#tag` on a card jumps to that tag's view.
+- ⌘R refreshes; everything also refreshes on any Reminders/Calendar change, when the app comes to front, and at midnight.
 
 ### Where flag and tags live
 
@@ -53,4 +67,4 @@ That means they sync through iCloud, survive a reinstall, and remain readable in
 
 ## Code
 
-`Sources/MacDay/` — `PlannerStore.swift` (EventKit reads/writes, bucketing), `BoardViews.swift` (UI), `Models.swift` (priority, metadata, columns), `MacDayApp.swift`. CI builds every push on a macOS runner.
+`Sources/MacDay/` — `PlannerStore.swift` (EventKit reads/writes, bucketing, sidebar queries, calendar month maths), `BoardViews.swift` (root layout, board, cards), `SidebarView.swift` (sidebar + selection model), `ListViews.swift` (Next 5 Days, All Tasks, single list, single tag), `CalendarMonthView.swift` (month grid + day agenda), `InspectorView.swift` (details panel), `Models.swift` (priority, metadata, columns), `MacDayApp.swift`. CI builds every push on a macOS runner.
