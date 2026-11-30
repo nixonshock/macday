@@ -1,17 +1,21 @@
-# Day Planner
+# MacDay
 
 One board — Today, Tomorrow, Upcoming, Someday — fed straight from Apple Reminders and Calendar.
 
 ## Install (about 2 minutes)
 
-1. Unzip, open Terminal, and `cd` into this folder.
-2. If you've never compiled anything on this Mac: `xcode-select --install` (one time; full Xcode is not needed).
-3. Run `./install.sh` (or `bash install.sh` if it says permission denied)
+Grab the latest `MacDay.zip` from [Releases](../../releases/latest), unzip, and drag **MacDay.app** to /Applications.
 
-The script compiles the app, puts **Day Planner.app** in /Applications and opens it.
+First launch: right-click → Open (the build is ad-hoc signed, not notarized), or
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/MacDay.app"
+```
+
+Building from source instead: `./install.sh` (needs `xcode-select --install`, not full Xcode).
 Click **Allow** (Full Access) for Reminders and Calendar on first launch.
 
-Requires macOS 13 Ventura or later. Re-run `./install.sh` any time you change the code.
+Requires macOS 13 Ventura or later.
 
 ## How it behaves
 
@@ -22,19 +26,31 @@ Requires macOS 13 Ventura or later. Re-run `./install.sh` any time you change th
 | Upcoming | due the day after tomorrow or later | the day after tomorrow |
 | Someday | no due date | clears the date |
 
-- **Add:** the "+ Add task" button next to a column title, type, Enter (stays open for the next one; Esc closes). ⌘N = new task in Today, ⇧⌘N = Tomorrow.
-- **Complete:** click the circle; it's completed in Reminders everywhere, including your iPhone.
-- **Edit:** right-click a card → Rename, Move to, Mark as Done, Delete.
+- **Add:** "+ Add task" next to a column title, type, Enter (stays open for the next one; Esc closes). ⌘N = Today, ⇧⌘N = Tomorrow.
+- **Complete:** click the circle; completed in Reminders everywhere, including your iPhone.
+- **Priority:** right-click → Priority. High / Medium / Low map onto Apple's own priority field, so they show up in Reminders as `!!` / `!` and sort first within a day. A coloured bar on the card's left edge shows it.
+- **Flag:** click the flag on a card (appears on hover) or right-click → Flag. Use the **Flagged** toolbar toggle to see only flagged tasks.
+- **Tags:** right-click → Edit Tags, type `work, bills`. They appear as `#chips`; click a chip to filter the board by it. Search matches tags too.
+- **Lists:** the toolbar picker filters the board to one Reminders list or All Lists. It's remembered between launches, and new tasks land in the list you're viewing.
 - **Events:** today's and tomorrow's calendar events show at the top of those columns, read-only.
-- New tasks go to your default Reminders list. The coloured dot on each card is its list colour.
-- ⌘R refreshes; the board also refreshes itself on any Reminders/Calendar change, when the app comes to front, and at midnight.
+- ⌘R refreshes; the board also refreshes on any Reminders/Calendar change, when the app comes to front, and at midnight.
+
+### Where flag and tags live
+
+Apple's EventKit has no flag or tag field. Both are stored in a single marked line at the end of the reminder's notes:
+
+```
+[[macday]] flag=1 tags=work,bills
+```
+
+That means they sync through iCloud, survive a reinstall, and remain readable in the Reminders app. Your own note text is preserved untouched — the marker line is stripped before anything is displayed or edited.
 
 ## Troubleshooting
 
-- **Board says it needs access:** System Settings → Privacy & Security → Reminders (and Calendars) → turn on Day Planner, then "Try Again".
+- **Board says it needs access:** System Settings → Privacy & Security → Reminders (and Calendars) → turn on MacDay, then "Try Again".
 - **No permission prompt after a rebuild:** macOS sometimes remembers the old build. Run
-  `tccutil reset Reminders com.nixonshock.DayPlanner && tccutil reset Calendar com.nixonshock.DayPlanner`, then reopen the app.
+  `tccutil reset Reminders com.nixonshock.MacDay && tccutil reset Calendar com.nixonshock.MacDay`, then reopen the app.
 
 ## Code
 
-`Sources/DayPlanner/` — `PlannerStore.swift` (EventKit reads/writes, bucketing), `BoardViews.swift` (UI), `Models.swift`, `DayPlannerApp.swift`. Open `Package.swift` in Xcode if you want to tinker.
+`Sources/MacDay/` — `PlannerStore.swift` (EventKit reads/writes, bucketing), `BoardViews.swift` (UI), `Models.swift` (priority, metadata, columns), `MacDayApp.swift`. CI builds every push on a macOS runner.
