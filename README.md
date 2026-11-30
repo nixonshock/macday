@@ -52,6 +52,18 @@ Requires macOS 13 Ventura or later.
 - **Tag chips:** clicking a `#tag` on a card jumps to that tag's view.
 - ⌘R refreshes; everything also refreshes on any Reminders/Calendar change, when the app comes to front, and at midnight.
 
+### Tags come from Reminders
+
+Apple Reminders has real tags (type `#work` in a reminder and it becomes a chip in its Tags list). EventKit exposes **no** tag field, so MacDay reads them from **ReminderKit** — the private framework Reminders.app itself uses — one fetch per reminder, off the main thread, cached. They are merged with MacDay's own metadata tags, so both show as chips and both work as sidebar filters.
+
+Reading is guarded: the framework is loaded by path, the class and selector are resolved at runtime, and the method's type encoding is validated before it is called. If any of that fails on a future macOS, tag reading switches itself off and the app keeps working with metadata tags only. Hard off switch:
+
+```bash
+defaults write com.nixonshock.MacDay appleTagsEnabled -bool NO
+```
+
+Writing Apple tags is not implemented yet — adding a tag inside MacDay writes the metadata line below, which is what syncs to your iPhone today.
+
 ### Where flag and tags live
 
 Apple's EventKit has no flag or tag field. Both are stored in a single marked line at the end of the reminder's notes:
@@ -70,4 +82,4 @@ That means they sync through iCloud, survive a reinstall, and remain readable in
 
 ## Code
 
-`Sources/MacDay/` — `PlannerStore.swift` (EventKit reads/writes, bucketing, sidebar queries, calendar month maths), `BoardViews.swift` (root layout, board, cards), `SidebarView.swift` (sidebar + selection model), `ListViews.swift` (Next 5 Days, All Tasks, single list, single tag), `CalendarMonthView.swift` (month grid + day agenda), `InspectorView.swift` (details panel), `Models.swift` (priority, metadata, columns), `MacDayApp.swift`. CI builds every push on a macOS runner.
+`Sources/MacDay/` — `PlannerStore.swift` (EventKit reads/writes, bucketing, sidebar queries, calendar month maths), `BoardViews.swift` (root layout, board, cards), `SidebarView.swift` (sidebar + selection model), `ListViews.swift` (Next 5 Days, All Tasks, single list, single tag), `CalendarView.swift` (month/week/day time grids + agenda), `ReminderKitTags.swift` (native Reminders tag reader), `InspectorView.swift` (details panel), `Models.swift` (priority, metadata, columns), `MacDayApp.swift`. CI builds every push on a macOS runner.
