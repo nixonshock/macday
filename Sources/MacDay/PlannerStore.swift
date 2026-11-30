@@ -16,10 +16,23 @@ final class PlannerStore: ObservableObject {
     @Published var focusColumn: Column?
     @Published var errorMessage: String?
 
-    /// Reminders lists, and which one the board is filtered to (nil = all).
+    /// Reminders lists shown in the sidebar.
     @Published private(set) var lists: [ReminderList] = []
-    @Published private(set) var selectedListID: String?
     @Published var flaggedOnly = false
+
+    // MARK: - Navigation
+
+    /// What the sidebar has selected.
+    @Published var selection: SidebarItem = .board
+    @Published var sidebarVisible = true
+    /// First day of the month shown in the calendar view.
+    @Published var visibleMonth: Date = PlannerStore.monthStart(Date())
+    /// Day whose agenda the calendar view shows.
+    @Published var selectedDay: Date = Calendar.current.startOfDay(for: Date())
+    /// Events for today .. +6 days, feeding the board and Next 5 Days.
+    @Published private(set) var rangeEvents: [EventCard] = []
+    /// Events covering the visible month grid, feeding the calendar view.
+    @Published private(set) var monthEvents: [EventCard] = []
     /// Task shown in the inspector panel (nil = panel closed).
     @Published var inspectedTaskID: String?
 
@@ -39,15 +52,21 @@ final class PlannerStore: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var reloadGeneration = 0
 
-    private static let selectedListKey = "selectedReminderListID"
+    private static let selectionKey = "sidebarSelection"
     private static let selectedCalendarKey = "selectedEventCalendarID"
     private static let showRemindersKey = "showRemindersSection"
     private static let showCalendarsKey = "showCalendarsSection"
 
+    static func monthStart(_ date: Date) -> Date {
+        let calendar = Calendar.current
+        return calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
+    }
+
     init() {
         let defaults = UserDefaults.standard
-        let saved = defaults.string(forKey: Self.selectedListKey)
-        selectedListID = (saved?.isEmpty ?? true) ? nil : saved
+        if let saved = defaults.string(forKey: Self.selectionKey), !saved.isEmpty {
+            selection = SidebarItem(id: saved)
+        }
         let savedCalendar = defaults.string(forKey: Self.selectedCalendarKey)
         selectedCalendarID = (savedCalendar?.isEmpty ?? true) ? nil : savedCalendar
         if defaults.object(forKey: Self.showRemindersKey) != nil {
@@ -126,30 +145,25 @@ final class PlannerStore: ObservableObject {
 
     // MARK: - Lists
 
-    /// nil = every list.
-    func selectList(_ id: String?) {
-        guard selectedListID != id else { return }
-        selectedListID = id
-        UserDefaults.standard.set(id ?? "", forKey: Self.selectedListKey)
-        reload()
-    }
-
     private func loadLists() {
         let found = eventStore.calendars(for: .reminder)
             .map(ReminderList.init(calendar:))
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         lists = found
 
-        // Drop a stale selection (list deleted or renamed away) instead of showing an empty board.
-        if let id = selectedListID, !found.contains(where: { $0.id == id }) {
-            selectedListID = nil
-            UserDefaults.standard.set("", forKey: Self.selectedListKey)
+        // A list the sidebar points at can disappear (deleted or renamed away).
+        if case .list(let id) = selection, !found.contains(where: { $0.id == id }) {
+            select(.board)
         }
     }
 
-    private var selectedCalendar: EKCalendar? {
-        guard let id = selectedListID else { return nil }
-        return eventStore.calendar(withIdentifier: id)
+    /// The list a new task should land in: the sidebar's list when one is open.
+    private var newTaskList: EKCalendar? {
+        if case .list(let id) = selection,
+           let chosen = eventStore.calendar(withIdentifier: id) {
+            return chosen
+        }
+        return eventStore.defaultCalendarForNewReminders()
     }
 
     /// nil = every calendar.
@@ -186,13 +200,13 @@ final class PlannerStore: ObservableObject {
 
         if calendarAccess == .granted {
             loadCalendars()
-            if showCalendars {
-                loadEvents(bounds: b)
-            } else {
-                events = [:]
-            }
+            loadRangeEvents(bounds: b)
+            applyEvents(bounds: b)
+            loadMonthEvents()
         } else {
             calendars = []
+            rangeEvents = []
+            monthEvents = []
             events = [:]
         }
 
@@ -209,9 +223,8 @@ final class PlannerStore: ObservableObject {
             return
         }
 
-        let calendarFilter: [EKCalendar]? = selectedCalendar.map { [$0] }
         let predicate = eventStore.predicateForIncompleteReminders(
-            withDueDateStarting: nil, ending: nil, calendars: calendarFilter)
+            withDueDateStarting: nil, ending: nil, calendars: nil)
         reloadGeneration += 1
         let generation = reloadGeneration
         eventStore.fetchReminders(matching: predicate) { [weak self] reminders in
@@ -223,20 +236,46 @@ final class PlannerStore: ObservableObject {
         }
     }
 
-    private func loadEvents(bounds b: DayBounds) {
+    private func fetchEvents(from start: Date, to end: Date) -> [EventCard] {
         let predicate = eventStore.predicateForEvents(
-            withStart: b.startToday, end: b.startDayAfter, calendars: eventCalendarFilter)
-        let all = eventStore.events(matching: predicate)
+            withStart: start, end: end, calendars: eventCalendarFilter)
+        return eventStore.events(matching: predicate)
             .filter { $0.status != .canceled }
             .map(EventCard.init(event:))
             .sorted { lhs, rhs in
                 if lhs.isAllDay != rhs.isAllDay { return lhs.isAllDay }
                 return lhs.start < rhs.start
             }
+    }
+
+    private func loadRangeEvents(bounds b: DayBounds) {
+        guard showCalendars else {
+            rangeEvents = []
+            return
+        }
+        let end = Calendar.current.date(byAdding: .day, value: 6, to: b.startToday) ?? b.startDayAfter
+        rangeEvents = fetchEvents(from: b.startToday, to: end)
+    }
+
+    private func applyEvents(bounds b: DayBounds) {
         var result: [Column: [EventCard]] = [:]
-        result[.today] = all.filter { $0.start < b.startTomorrow && $0.end > b.startToday }
-        result[.tomorrow] = all.filter { $0.start < b.startDayAfter && $0.end > b.startTomorrow }
+        result[.today] = rangeEvents.filter { $0.start < b.startTomorrow && $0.end > b.startToday }
+        result[.tomorrow] = rangeEvents.filter { $0.start < b.startDayAfter && $0.end > b.startTomorrow }
         events = result
+    }
+
+    private func loadMonthEvents() {
+        guard calendarAccess == .granted, showCalendars else {
+            monthEvents = []
+            return
+        }
+        let days = monthGridDays
+        guard let first = days.first, let last = days.last,
+              let end = Calendar.current.date(byAdding: .day, value: 1, to: last) else {
+            monthEvents = []
+            return
+        }
+        monthEvents = fetchEvents(from: first, to: end)
     }
 
     private func apply(_ cards: [TaskCard], bounds b: DayBounds) {
@@ -293,6 +332,166 @@ final class PlannerStore: ObservableObject {
         return list.filter { $0.title.localizedCaseInsensitiveContains(q) }
     }
 
+    // MARK: - Navigation
+
+    func select(_ item: SidebarItem) {
+        guard selection != item else { return }
+        selection = item
+        UserDefaults.standard.set(item.id, forKey: Self.selectionKey)
+        if item == .calendar {
+            loadMonthEvents()
+        }
+    }
+
+    func title(for item: SidebarItem) -> String {
+        if case .list(let id) = item, let list = lists.first(where: { $0.id == id }) {
+            return list.title
+        }
+        return item.title
+    }
+
+    // MARK: - Sidebar queries
+
+    /// Every incomplete task, whichever column it would land in.
+    var allTaskCards: [TaskCard] {
+        tasks.values.flatMap { $0 }
+    }
+
+    func column(for task: TaskCard) -> Column {
+        bounds.column(for: task.due)
+    }
+
+    func count(for item: SidebarItem) -> Int {
+        switch item {
+        case .board, .allTasks:
+            return filtered(allTaskCards).count
+        case .next5Days:
+            return filtered(next5Cards).count
+        case .calendar:
+            return 0
+        case .list(let id):
+            return filtered(allTaskCards.filter { $0.listID == id }).count
+        case .tag(let value):
+            return filtered(allTaskCards.filter { $0.tags.contains(value) }).count
+        }
+    }
+
+    /// Today plus the four days after it.
+    var next5Dates: [Date] {
+        let calendar = Calendar.current
+        return (0..<5).compactMap { calendar.date(byAdding: .day, value: $0, to: bounds.startToday) }
+    }
+
+    private var next5Cards: [TaskCard] {
+        var cards = tasksOn(bounds.startToday, includingOverdue: true)
+        for day in next5Dates.dropFirst() {
+            cards.append(contentsOf: tasksOn(day))
+        }
+        return cards
+    }
+
+    /// Overdue items ride along with Today so nothing silently drops off.
+    func tasksOn(_ day: Date, includingOverdue: Bool = false) -> [TaskCard] {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        return allTaskCards.filter { card in
+            guard let due = card.due else { return false }
+            if includingOverdue && due < bounds.startToday { return true }
+            return due >= start && due < end
+        }
+    }
+
+    func eventsOn(_ day: Date) -> [EventCard] {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        var seen = Set<String>()
+        var found: [EventCard] = []
+        for event in monthEvents + rangeEvents {
+            guard event.start < end && event.end > start else { continue }
+            guard seen.insert(event.id).inserted else { continue }
+            found.append(event)
+        }
+        return found.sorted { lhs, rhs in
+            if lhs.isAllDay != rhs.isAllDay { return lhs.isAllDay }
+            return lhs.start < rhs.start
+        }
+    }
+
+    /// Search + flag filter, applied by every list-style view.
+    func filtered(_ cards: [TaskCard]) -> [TaskCard] {
+        var list = cards
+        if flaggedOnly { list = list.filter(\.flagged) }
+        let query = searchQuery
+        guard !query.isEmpty else { return list }
+        return list.filter { matchesSearch($0, query: query) }
+    }
+
+    private var searchQuery: String {
+        searchText
+            .trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+    }
+
+    /// Due date first, undated last, then priority, then title.
+    func sortedForList(_ cards: [TaskCard]) -> [TaskCard] {
+        cards.sorted { lhs, rhs in
+            switch (lhs.due, rhs.due) {
+            case let (left?, right?):
+                if left != right { return left < right }
+            case (nil, _?):
+                return false
+            case (_?, nil):
+                return true
+            case (nil, nil):
+                break
+            }
+            if lhs.priority != rhs.priority { return lhs.priority.sortRank < rhs.priority.sortRank }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+    }
+
+    // MARK: - Calendar navigation
+
+    /// 42 days covering the visible month, Monday first.
+    var monthGridDays: [Date] {
+        let calendar = Calendar.current
+        let weekday = calendar.component(.weekday, from: visibleMonth)  // 1 = Sunday
+        let offset = (weekday + 5) % 7                                   // Monday-based
+        guard let start = calendar.date(byAdding: .day, value: -offset, to: visibleMonth) else { return [] }
+        return (0..<42).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    func shiftMonth(by months: Int) {
+        let calendar = Calendar.current
+        guard let shifted = calendar.date(byAdding: .month, value: months, to: visibleMonth) else { return }
+        visibleMonth = Self.monthStart(shifted)
+        if !calendar.isDate(selectedDay, equalTo: shifted, toGranularity: .month) {
+            selectedDay = calendar.startOfDay(for: shifted)
+        }
+        loadMonthEvents()
+    }
+
+    func selectDay(_ day: Date) {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        selectedDay = start
+        if !calendar.isDate(start, equalTo: visibleMonth, toGranularity: .month) {
+            visibleMonth = Self.monthStart(start)
+            loadMonthEvents()
+        }
+    }
+
+    func goToToday() {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        selectedDay = today
+        visibleMonth = Self.monthStart(today)
+        select(.calendar)
+        loadMonthEvents()
+    }
+
     func isOverdue(_ task: TaskCard) -> Bool {
         guard let due = task.due else { return false }
         return due < bounds.startToday
@@ -300,8 +499,7 @@ final class PlannerStore: ObservableObject {
 
     /// True when anything is hidden or filtered — drives the toolbar icon.
     var hasActiveFilters: Bool {
-        !showReminders || !showCalendars || flaggedOnly
-            || selectedListID != nil || selectedCalendarID != nil
+        !showReminders || !showCalendars || flaggedOnly || selectedCalendarID != nil
     }
 
     func task(_ id: String) -> TaskCard? {
@@ -350,12 +548,15 @@ final class PlannerStore: ObservableObject {
     }
 
     func addTask(title: String, to column: Column) {
+        addTask(title: title, due: bounds.targetDate(for: column), listID: nil)
+    }
+
+    /// nil due date = Someday. nil listID = the sidebar's list, else Reminders' default.
+    func addTask(title: String, due: Date?, listID: String?) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        // New tasks go into the list you're viewing, so the filter never
-        // sweeps a task you just typed straight off the board.
-        let list = selectedCalendar ?? eventStore.defaultCalendarForNewReminders()
+        let list = listID.flatMap { eventStore.calendar(withIdentifier: $0) } ?? newTaskList
         guard let list else {
             errorMessage = "No Reminders list available. Open Reminders and create a list first."
             return
@@ -364,8 +565,8 @@ final class PlannerStore: ObservableObject {
         let reminder = EKReminder(eventStore: eventStore)
         reminder.title = trimmed
         reminder.calendar = list
-        if let date = bounds.targetDate(for: column) {
-            reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        if let due {
+            reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day], from: due)
         }
         save(reminder)
     }

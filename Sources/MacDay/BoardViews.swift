@@ -32,7 +32,7 @@ struct RootView: View {
             case .denied:
                 AccessNeededView()
             case .granted:
-                BoardView()
+                workspace
             }
         }
         .background(Color.dynamic(light: 0xFCFAF7, dark: 0x1E1E20))
@@ -44,6 +44,131 @@ struct RootView: View {
         } message: {
             Text(store.errorMessage ?? "")
         }
+    }
+
+    private var workspace: some View {
+        HStack(spacing: 0) {
+            if store.sidebarVisible {
+                SidebarView()
+                Divider()
+            }
+            main
+            if let id = store.inspectedTaskID, let task = store.task(id) {
+                Divider()
+                InspectorView(task: task)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .animation(.easeInOut(duration: 0.16), value: store.inspectedTaskID)
+    }
+
+    private var main: some View {
+        VStack(spacing: 0) {
+            if store.calendarAccess == .denied {
+                calendarBanner
+            }
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .navigationTitle("MacDay")
+        .navigationSubtitle(store.title(for: store.selection))
+        .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
+                } label: {
+                    Label("Sidebar", systemImage: "sidebar.left")
+                }
+                .help("Show or hide the sidebar (⌃⌘S)")
+            }
+            ToolbarItem(placement: .automatic) {
+                viewMenu
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    store.searchText = ""
+                    store.reload()
+                } label: {
+                    Label("Today", systemImage: "sun.max")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help("Jump back to today and refresh")
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch store.selection {
+        case .board:
+            BoardView()
+        case .next5Days:
+            Next5DaysView()
+        case .allTasks:
+            AllTasksView()
+        case .calendar:
+            CalendarMonthView()
+        case .list(let id):
+            ListDetailView(listID: id)
+        case .tag(let tag):
+            TagDetailView(tag: tag)
+        }
+    }
+
+    private var calendarBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "calendar.badge.exclamationmark")
+            Text("Calendar access is off, so events are hidden.")
+            Spacer()
+            Button("Turn On…") { store.openPrivacySettings(for: .event) }
+                .buttonStyle(.link)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+
+    private var viewMenu: some View {
+        Menu {
+            Button { store.showReminders.toggle() } label: {
+                if store.showReminders {
+                    Label("Show Reminders", systemImage: "checkmark")
+                } else {
+                    Text("Show Reminders")
+                }
+            }
+            Button { store.showCalendars.toggle() } label: {
+                if store.showCalendars {
+                    Label("Show Calendars", systemImage: "checkmark")
+                } else {
+                    Text("Show Calendars")
+                }
+            }
+            Divider()
+            Picker("Calendar", selection: Binding(
+                get: { store.selectedCalendarID ?? "" },
+                set: { store.selectCalendar($0.isEmpty ? nil : $0) }
+            )) {
+                Text("All Calendars").tag("")
+                ForEach(store.calendars) { calendar in
+                    Text(calendar.title).tag(calendar.id)
+                }
+            }
+            Divider()
+            Button { store.flaggedOnly.toggle() } label: {
+                if store.flaggedOnly {
+                    Label("Flagged Only", systemImage: "checkmark")
+                } else {
+                    Text("Flagged Only")
+                }
+            }
+        } label: {
+            Label("View", systemImage: store.hasActiveFilters
+                  ? "line.3.horizontal.decrease.circle.fill"
+                  : "line.3.horizontal.decrease.circle")
+        }
+        .help("Show or hide reminders and calendars, and pick which calendar to show")
     }
 }
 
@@ -78,101 +203,13 @@ struct BoardView: View {
     @EnvironmentObject var store: PlannerStore
 
     var body: some View {
-        VStack(spacing: 0) {
-            if store.calendarAccess == .denied {
-                HStack(spacing: 8) {
-                    Image(systemName: "calendar.badge.exclamationmark")
-                    Text("Calendar access is off, so events are hidden.")
-                    Spacer()
-                    Button("Turn On…") { store.openPrivacySettings(for: .event) }
-                        .buttonStyle(.link)
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
-            }
-            HStack(alignment: .top, spacing: 0) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(Column.allCases) { column in
-                        ColumnView(column: column)
-                    }
-                }
-                .padding(16)
-
-                if let id = store.inspectedTaskID, let task = store.task(id) {
-                    Divider()
-                    InspectorView(task: task)
-                        .transition(.move(edge: .trailing))
-                }
-            }
-            .animation(.easeInOut(duration: 0.16), value: store.inspectedTaskID)
-        }
-        .navigationTitle("MacDay")
-        .navigationSubtitle(store.bounds.startToday.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-        .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Menu {
-                    Button { store.showReminders.toggle() } label: {
-                        if store.showReminders {
-                            Label("Show Reminders", systemImage: "checkmark")
-                        } else {
-                            Text("Show Reminders")
-                        }
-                    }
-                    Button { store.showCalendars.toggle() } label: {
-                        if store.showCalendars {
-                            Label("Show Calendars", systemImage: "checkmark")
-                        } else {
-                            Text("Show Calendars")
-                        }
-                    }
-                    Divider()
-                    Picker("Reminders list", selection: Binding(
-                        get: { store.selectedListID ?? "" },
-                        set: { store.selectList($0.isEmpty ? nil : $0) }
-                    )) {
-                        Text("All Lists").tag("")
-                        ForEach(store.lists) { list in
-                            Text(list.title).tag(list.id)
-                        }
-                    }
-                    Picker("Calendar", selection: Binding(
-                        get: { store.selectedCalendarID ?? "" },
-                        set: { store.selectCalendar($0.isEmpty ? nil : $0) }
-                    )) {
-                        Text("All Calendars").tag("")
-                        ForEach(store.calendars) { calendar in
-                            Text(calendar.title).tag(calendar.id)
-                        }
-                    }
-                    Divider()
-                    Button { store.flaggedOnly.toggle() } label: {
-                        if store.flaggedOnly {
-                            Label("Flagged Only", systemImage: "checkmark")
-                        } else {
-                            Text("Flagged Only")
-                        }
-                    }
-                } label: {
-                    Label("View", systemImage: store.hasActiveFilters
-                          ? "line.3.horizontal.decrease.circle.fill"
-                          : "line.3.horizontal.decrease.circle")
-                }
-                .help("Show or hide reminders and calendars, and pick which list or calendar to show")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    store.searchText = ""
-                    store.reload()
-                } label: {
-                    Label("Today", systemImage: "sun.max")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help("Jump back to today and refresh")
+        HStack(alignment: .top, spacing: 16) {
+            ForEach(Column.allCases) { column in
+                ColumnView(column: column)
             }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -344,6 +381,8 @@ private struct CardBackground: ViewModifier {
 struct TaskCardView: View {
     let task: TaskCard
     let column: Column
+    /// List-style views show the date on today/tomorrow cards too.
+    var showsDate: Bool = false
     @EnvironmentObject var store: PlannerStore
 
     @StateObject private var ui = CardUIState()
@@ -387,7 +426,8 @@ struct TaskCardView: View {
                     HStack(spacing: 4) {
                         ForEach(task.tags, id: \.self) { tag in
                             Button {
-                                store.searchText = tag
+                                store.searchText = ""
+                                store.select(.tag(tag))
                             } label: {
                                 Text("#\(tag)")
                                     .font(.system(size: 10, weight: .medium))
@@ -506,7 +546,14 @@ struct TaskCardView: View {
         }
         switch column {
         case .today, .tomorrow:
-            return task.hasTime ? due.formatted(date: .omitted, time: .shortened) : nil
+            let day: String? = showsDate
+                ? due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                : nil
+            if task.hasTime {
+                let time = due.formatted(date: .omitted, time: .shortened)
+                return day.map { "\($0), \(time)" } ?? time
+            }
+            return day
         case .upcoming:
             let day = due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
             return task.hasTime ? "\(day), \(due.formatted(date: .omitted, time: .shortened))" : day

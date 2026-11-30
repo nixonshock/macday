@@ -37,7 +37,20 @@ struct MacDayApp: App {
                 Button("Refresh") { store.refreshAccess() }
                     .keyboardShortcut("r", modifiers: .command)
             }
+            CommandMenu("Go") {
+                Button("My Day") { store.select(.board) }
+                    .keyboardShortcut("1", modifiers: .command)
+                Button("Next 5 Days") { store.select(.next5Days) }
+                    .keyboardShortcut("2", modifiers: .command)
+                Button("All Tasks") { store.select(.allTasks) }
+                    .keyboardShortcut("3", modifiers: .command)
+                Button("Calendar") { store.select(.calendar) }
+                    .keyboardShortcut("4", modifiers: .command)
+            }
             CommandMenu("View") {
+                Toggle("Sidebar", isOn: $store.sidebarVisible)
+                    .keyboardShortcut("s", modifiers: [.command, .control])
+                Divider()
                 Toggle("Show Reminders", isOn: $store.showReminders)
                 Toggle("Show Calendars", isOn: $store.showCalendars)
                 Toggle("Flagged Only", isOn: $store.flaggedOnly)
