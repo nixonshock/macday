@@ -50,9 +50,17 @@ struct CalendarView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text(periodTitle)
-                .font(.system(size: 18, weight: .semibold))
-                .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(periodTitle)
+                    .font(.system(size: 18, weight: .semibold))
+                    .lineLimit(1)
+                if let weekLabel {
+                    Text(weekLabel)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
 
             Spacer()
 
@@ -103,6 +111,20 @@ struct CalendarView: View {
             get: { store.calendarScale },
             set: { store.selectScale($0) }
         )
+    }
+
+    /// "Week 49" beside the range in week view — and nowhere else, so the other
+    /// timeframes keep their original headings.
+    private var weekLabel: String? {
+        guard store.calendarScale == .week, let first = store.weekDays.first else { return nil }
+        return "Week \(isoWeekNumber(for: first))"
+    }
+
+    /// ISO 8601 week number, matching the month grid's WK column.
+    private func isoWeekNumber(for day: Date) -> Int {
+        var iso = Calendar(identifier: .iso8601)
+        iso.timeZone = calendar.timeZone
+        return iso.component(.weekOfYear, from: day)
     }
 
     private var periodTitle: String {
@@ -183,9 +205,7 @@ struct CalendarView: View {
     }
 
     private func weekNumberCell(_ week: [Date]) -> some View {
-        var iso = Calendar(identifier: .iso8601)
-        iso.timeZone = calendar.timeZone
-        let number = iso.component(.weekOfYear, from: week.first ?? Date())
+        let number = isoWeekNumber(for: week.first ?? Date())
         return Text("\(number)")
             .font(.system(size: 9, weight: .medium).monospacedDigit())
             .foregroundStyle(.tertiary)
