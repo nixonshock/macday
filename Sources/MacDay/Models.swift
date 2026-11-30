@@ -203,6 +203,7 @@ struct TaskCard: Identifiable, Equatable {
     let hasTime: Bool
     let listColor: Color
     let listName: String
+    let listID: String
     let created: Date
     let priority: TaskPriority
     let flagged: Bool
@@ -225,6 +226,7 @@ struct TaskCard: Identifiable, Equatable {
             listColor = .gray
         }
         listName = reminder.calendar?.title ?? ""
+        listID = reminder.calendar?.calendarIdentifier ?? ""
         created = reminder.creationDate ?? .distantPast
         priority = TaskPriority.from(raw: reminder.priority)
 

@@ -16,8 +16,6 @@ final class CardUIState: ObservableObject {
     @Published var checked = false
     @Published var renaming = false
     @Published var draft = ""
-    @Published var editingTags = false
-    @Published var tagDraft = ""
 }
 
 // MARK: - Root
@@ -94,12 +92,21 @@ struct BoardView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
             }
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(Column.allCases) { column in
-                    ColumnView(column: column)
+            HStack(alignment: .top, spacing: 0) {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(Column.allCases) { column in
+                        ColumnView(column: column)
+                    }
+                }
+                .padding(16)
+
+                if let id = store.inspectedTaskID, let task = store.task(id) {
+                    Divider()
+                    InspectorView(task: task)
+                        .transition(.move(edge: .trailing))
                 }
             }
-            .padding(16)
+            .animation(.easeInOut(duration: 0.16), value: store.inspectedTaskID)
         }
         .navigationTitle("MacDay")
         .navigationSubtitle(store.bounds.startToday.formatted(.dateTime.weekday(.wide).month(.wide).day()))
@@ -336,17 +343,7 @@ struct TaskCardView: View {
                         .font(.caption)
                         .foregroundStyle(store.isOverdue(task) ? Color.red : Color.secondary)
                 }
-                if ui.editingTags {
-                    TextField("tags, separated by commas", text: $ui.tagDraft)
-                        .textFieldStyle(.plain)
-                        .font(.caption)
-                        .focused($renameFocused)
-                        .onSubmit(commitTags)
-                        .onExitCommand { ui.editingTags = false }
-                        .onChange(of: renameFocused) { focused in
-                            if !focused && ui.editingTags { commitTags() }
-                        }
-                } else if !task.tags.isEmpty {
+                if !task.tags.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(task.tags, id: \.self) { tag in
                             Button {
@@ -398,6 +395,7 @@ struct TaskCardView: View {
             }
         }
         .onHover { ui.hovering = $0 }
+        .onTapGesture(count: 2) { store.openInspector(task.id) }
         .draggable(task.id) {
             Text(task.title)
                 .padding(10)
@@ -405,7 +403,26 @@ struct TaskCardView: View {
         }
         .contextMenu {
             Button("Rename") { startRename() }
-            Button("Edit Tags…") { startTagEdit() }
+            Button("Details…") { store.openInspector(task.id) }
+            Menu("Tags") {
+                if store.tagPool.isEmpty {
+                    Button("No tags yet — add one in Details") { store.openInspector(task.id) }
+                } else {
+                    ForEach(store.tagPool, id: \.self) { tag in
+                        Button {
+                            store.toggleTag(task.id, tag)
+                        } label: {
+                            if task.tags.contains(tag) {
+                                Label("#\(tag)", systemImage: "checkmark")
+                            } else {
+                                Text("#\(tag)")
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("New Tag…") { store.openInspector(task.id) }
+                }
+            }
             Menu("Priority") {
                 ForEach(TaskPriority.allCases) { level in
                     Button {
@@ -480,17 +497,6 @@ struct TaskCardView: View {
     private func commitRename() {
         ui.renaming = false
         store.rename(task.id, to: ui.draft)
-    }
-
-    private func startTagEdit() {
-        ui.tagDraft = task.tags.joined(separator: ", ")
-        ui.editingTags = true
-        DispatchQueue.main.async { renameFocused = true }
-    }
-
-    private func commitTags() {
-        ui.editingTags = false
-        store.setTags(task.id, ui.tagDraft)
     }
 }
 

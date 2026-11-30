@@ -20,6 +20,8 @@ final class PlannerStore: ObservableObject {
     @Published private(set) var lists: [ReminderList] = []
     @Published private(set) var selectedListID: String?
     @Published var flaggedOnly = false
+    /// Task shown in the inspector panel (nil = panel closed).
+    @Published var inspectedTaskID: String?
 
     let eventStore = EKEventStore()
     private var observers: [NSObjectProtocol] = []
@@ -234,6 +236,30 @@ final class PlannerStore: ObservableObject {
         return due < bounds.startToday
     }
 
+    func task(_ id: String) -> TaskCard? {
+        for list in tasks.values {
+            if let found = list.first(where: { $0.id == id }) { return found }
+        }
+        return nil
+    }
+
+    func openInspector(_ id: String) {
+        inspectedTaskID = id
+    }
+
+    func closeInspector() {
+        inspectedTaskID = nil
+    }
+
+    /// Every tag in use, plus the ones on the inspected card.
+    var tagPool: [String] {
+        var set = Set(tasks.values.flatMap { $0.flatMap(\.tags) })
+        if let id = inspectedTaskID, let card = task(id) {
+            set.formUnion(card.tags)
+        }
+        return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
     /// All tags currently in use, for the tag menu.
     var allTags: [String] {
         let set = Set(tasks.values.flatMap { $0.flatMap(\.tags) })
@@ -342,6 +368,50 @@ final class PlannerStore: ObservableObject {
         guard parsed.meta.tags != tags else { return }
         parsed.meta.tags = tags
         reminder.notes = parsed.meta.notes(appendedTo: parsed.body)
+        save(reminder)
+    }
+
+    /// Add or remove one tag, keeping the rest of the card's tags intact.
+    func toggleTag(_ id: String, _ tag: String) {
+        guard let reminder = reminder(id) else { return }
+        let clean = tag.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !clean.isEmpty else { return }
+
+        var parsed = TaskMeta.split(reminder.notes)
+        if let index = parsed.meta.tags.firstIndex(of: clean) {
+            parsed.meta.tags.remove(at: index)
+        } else {
+            parsed.meta.tags.append(clean)
+            parsed.meta.tags.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        }
+        reminder.notes = parsed.meta.notes(appendedTo: parsed.body)
+        save(reminder)
+    }
+
+    func setNotes(_ id: String, _ text: String) {
+        guard let reminder = reminder(id) else { return }
+        var parsed = TaskMeta.split(reminder.notes)
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard body != parsed.body else { return }
+        reminder.notes = parsed.meta.notes(appendedTo: body)
+        save(reminder)
+    }
+
+    /// nil clears the due date entirely (card moves to Someday).
+    func setDue(_ id: String, _ date: Date?) {
+        guard let reminder = reminder(id) else { return }
+        guard let date else {
+            reminder.dueDateComponents = nil
+            save(reminder)
+            return
+        }
+        var comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        // Midnight means "someday today", i.e. a date without a time.
+        if comps.hour == 0 && comps.minute == 0 {
+            comps.hour = nil
+            comps.minute = nil
+        }
+        reminder.dueDateComponents = comps
         save(reminder)
     }
 
