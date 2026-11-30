@@ -95,7 +95,7 @@ struct CalendarView: View {
             .help("Month, week, day or agenda")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private var scaleBinding: Binding<CalendarScale> {
@@ -284,15 +284,18 @@ struct CalendarView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Color.clear
-                    .frame(width: gutter)
+                    .frame(width: gutter, height: 1)
                 ForEach(days, id: \.self) { day in
                     dayHeader(day, isLast: day == days.last)
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
 
-            allDayRow(days: days)
-            Divider()
+            // Only take a row when there is actually an all-day event.
+            if days.contains(where: { !store.allDayEventsOn($0).isEmpty }) {
+                allDayRow(days: days)
+                Divider()
+            }
 
             ScrollView {
                 HStack(alignment: .top, spacing: 0) {
@@ -311,15 +314,15 @@ struct CalendarView: View {
         return Button {
             store.selectDay(day)
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: 1) {
                 Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased())
                     .font(.system(size: 9, weight: .semibold))
                     .tracking(0.4)
                     .foregroundStyle(.secondary)
                 Text("\(calendar.component(.day, from: day))")
-                    .font(.system(size: 14, weight: isToday ? .bold : .medium, design: .rounded))
+                    .font(.system(size: 13, weight: isToday ? .bold : .medium, design: .rounded))
                     .foregroundStyle(isToday ? Color.white : Color.primary)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 20, height: 20)
                     .background(Circle().fill(isToday ? Color.accentColor : (isSelected ? Color.primary.opacity(0.08) : Color.clear)))
             }
             .frame(maxWidth: .infinity)
