@@ -198,6 +198,10 @@ struct CalendarOption: Identifiable, Equatable {
     let id: String
     let title: String
     let color: Color
+    /// Account the calendar belongs to ("iCloud", a Gmail address, …).
+    let source: String
+    let isSubscribed: Bool
+    let isReadOnly: Bool
 
     init(calendar: EKCalendar) {
         id = calendar.calendarIdentifier
@@ -207,7 +211,17 @@ struct CalendarOption: Identifiable, Equatable {
         } else {
             color = .blue
         }
+        source = calendar.source?.title ?? ""
+        isSubscribed = calendar.type == .subscription
+        isReadOnly = !calendar.allowsContentModifications
     }
+}
+
+/// Calendars grouped by account, for the sidebar's checkbox list.
+struct CalendarGroup: Identifiable {
+    let id: String
+    let name: String
+    let calendars: [CalendarOption]
 }
 
 // MARK: - Cards

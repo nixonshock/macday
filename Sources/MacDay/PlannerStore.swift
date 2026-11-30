@@ -60,9 +60,10 @@ final class PlannerStore: ObservableObject {
         }
     }
 
-    /// Calendars available to show, and the one selected (nil = all).
+    /// Calendars available to show, and which ones are switched off.
     @Published private(set) var calendars: [CalendarOption] = []
-    @Published private(set) var selectedCalendarID: String?
+    @Published private(set) var hiddenCalendarIDs: Set<String> = []
+    @Published var calendarsExpanded = true
 
     let eventStore = EKEventStore()
     private var observers: [NSObjectProtocol] = []
@@ -73,7 +74,8 @@ final class PlannerStore: ObservableObject {
     private var tagGeneration = 0
 
     private static let selectionKey = "sidebarSelection"
-    private static let selectedCalendarKey = "selectedEventCalendarID"
+    private static let hiddenCalendarsKey = "hiddenCalendarIDs"
+    private static let calendarsExpandedKey = "calendarsSectionExpanded"
     private static let showRemindersKey = "showRemindersSection"
     private static let showCalendarsKey = "showCalendarsSection"
     private static let calendarScaleKey = "calendarScale"
@@ -100,11 +102,14 @@ final class PlannerStore: ObservableObject {
         if defaults.object(forKey: Self.tagsExpandedKey) != nil {
             tagsExpanded = defaults.bool(forKey: Self.tagsExpandedKey)
         }
-        // The calendar filter deliberately starts at "All Calendars" every launch.
-        // A remembered per-calendar filter previously made events look missing:
-        // the picker still showed a calendar name, so the board looked empty.
-        selectedCalendarID = nil
-        defaults.removeObject(forKey: Self.selectedCalendarKey)
+        // Only *hidden* calendars are remembered — an empty set means "show all",
+        // so a fresh install never starts with invisible events.
+        if let saved = defaults.stringArray(forKey: Self.hiddenCalendarsKey) {
+            hiddenCalendarIDs = Set(saved)
+        }
+        if defaults.object(forKey: Self.calendarsExpandedKey) != nil {
+            calendarsExpanded = defaults.bool(forKey: Self.calendarsExpandedKey)
+        }
         if defaults.object(forKey: Self.showRemindersKey) != nil {
             showReminders = defaults.bool(forKey: Self.showRemindersKey)
         }
@@ -203,12 +208,57 @@ final class PlannerStore: ObservableObject {
         return eventStore.defaultCalendarForNewReminders()
     }
 
-    /// nil = every calendar.
-    func selectCalendar(_ id: String?) {
-        guard selectedCalendarID != id else { return }
-        selectedCalendarID = id
-        UserDefaults.standard.set(id ?? "", forKey: Self.selectedCalendarKey)
+    // MARK: - Calendar visibility
+
+    func isCalendarVisible(_ id: String) -> Bool {
+        !hiddenCalendarIDs.contains(id)
+    }
+
+    func toggleCalendar(_ id: String) {
+        if hiddenCalendarIDs.contains(id) {
+            hiddenCalendarIDs.remove(id)
+        } else {
+            hiddenCalendarIDs.insert(id)
+        }
+        persistHiddenCalendars()
         reload()
+    }
+
+    func showAllCalendars() {
+        hiddenCalendarIDs = []
+        persistHiddenCalendars()
+        reload()
+    }
+
+    func hideAllCalendars() {
+        hiddenCalendarIDs = Set(calendars.map(\.id))
+        persistHiddenCalendars()
+        reload()
+    }
+
+    func toggleCalendarsSection() {
+        calendarsExpanded.toggle()
+        UserDefaults.standard.set(calendarsExpanded, forKey: Self.calendarsExpandedKey)
+    }
+
+    private func persistHiddenCalendars() {
+        UserDefaults.standard.set(Array(hiddenCalendarIDs), forKey: Self.hiddenCalendarsKey)
+    }
+
+    /// Grouped by account, for the sidebar.
+    var calendarGroups: [CalendarGroup] {
+        let grouped = Dictionary(grouping: calendars) { option -> String in
+            option.source.isEmpty ? "Other" : option.source
+        }
+        return grouped.keys.sorted().map { key in
+            CalendarGroup(
+                id: key,
+                name: key,
+                calendars: (grouped[key] ?? []).sorted {
+                    $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+                }
+            )
+        }
     }
 
     private func loadCalendars() {
@@ -217,15 +267,20 @@ final class PlannerStore: ObservableObject {
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         calendars = found
 
-        if let id = selectedCalendarID, !found.contains(where: { $0.id == id }) {
-            selectedCalendarID = nil
-            UserDefaults.standard.set("", forKey: Self.selectedCalendarKey)
+        // Forget hidden ids for calendars that no longer exist.
+        let ids = Set(found.map(\.id))
+        let pruned = hiddenCalendarIDs.intersection(ids)
+        if pruned != hiddenCalendarIDs {
+            hiddenCalendarIDs = pruned
+            persistHiddenCalendars()
         }
     }
 
+    /// nil = no filtering. An empty array = everything hidden.
     private var eventCalendarFilter: [EKCalendar]? {
-        guard let id = selectedCalendarID else { return nil }
-        return eventStore.calendar(withIdentifier: id).map { [$0] }
+        guard !hiddenCalendarIDs.isEmpty else { return nil }
+        return eventStore.calendars(for: .event)
+            .filter { !hiddenCalendarIDs.contains($0.calendarIdentifier) }
     }
 
     // MARK: - Loading
@@ -652,7 +707,7 @@ final class PlannerStore: ObservableObject {
 
     /// True when anything is hidden or filtered — drives the toolbar icon.
     var hasActiveFilters: Bool {
-        !showReminders || !showCalendars || flaggedOnly || selectedCalendarID != nil
+        !showReminders || !showCalendars || flaggedOnly || !hiddenCalendarIDs.isEmpty
     }
 
     func task(_ id: String) -> TaskCard? {

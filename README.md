@@ -27,8 +27,13 @@ Requires macOS 13 Ventura or later.
 | **Calendar** | Month / Week / Day / Agenda — opens in **Week** (time grid), remembers your last choice | ⌘4 |
 | **My Lists** | one row per Reminders list; clicking one opens the same four columns scoped to it | — |
 | **Tags** | one row per `#tag` in use; clicking one opens the board scoped to that tag | — |
+| **Calendars** | every calendar with a coloured checkbox, grouped by account, plus All / None | — |
 
 ⌃⌘S hides the sidebar. **My Lists** and **Tags** collapse from their disclosure arrows (remembered between launches).
+
+**Calendars** are toggled with coloured checkboxes in the sidebar, grouped by account (iCloud, each Gmail address, subscriptions). Only *hidden* calendars are remembered, so a fresh install always shows everything. Subscribed and read-only calendars are marked.
+
+**Month** is Apple Calendar's layout: one row per week sized to its tallest cell, an **ISO week-number column** down the left, and events/tasks drawn as coloured pills inside the day — up to three per day then "+N more". Tasks carry a checklist glyph so they read differently from appointments.
 
 **Calendar** has a timeframe dropdown in the header — Month, Week, Day, Agenda — defaulting to Week and remembering the last pick. Week shows a 6am–11pm time grid with an all-day strip; Day is the same grid for one day; Month is the grid with per-day task/event counts plus the selected day's agenda; Agenda is a day-by-day list for the current week. ‹ › steps by the active timeframe.
 

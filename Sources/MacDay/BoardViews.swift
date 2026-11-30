@@ -168,17 +168,10 @@ struct RootView: View {
 
     private var viewMenu: some View {
         Menu {
-            Picker("Calendar", selection: Binding(
-                get: { store.selectedCalendarID ?? "" },
-                set: { store.selectCalendar($0.isEmpty ? nil : $0) }
-            )) {
-                Text("All Calendars").tag("")
-                ForEach(store.calendars) { calendar in
-                    Text(calendar.title).tag(calendar.id)
-                }
-            }
-            Divider()
             Toggle("Flagged Only", isOn: $store.flaggedOnly)
+            Divider()
+            Button("Show All Calendars") { store.showAllCalendars() }
+            Button("Hide All Calendars") { store.hideAllCalendars() }
         } label: {
             Label("View", systemImage: store.hasActiveFilters
                   ? "line.3.horizontal.decrease.circle.fill"

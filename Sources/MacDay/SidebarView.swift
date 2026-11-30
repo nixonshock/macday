@@ -89,6 +89,38 @@ struct SidebarView: View {
                     // silently disappears and there is no way to discover it.
                     groupHeader("Tags", expanded: store.tagsExpanded,
                                 toggle: { store.toggleTagsSection() })
+                    if !store.calendars.isEmpty {
+                        groupHeader("Calendars", expanded: store.calendarsExpanded,
+                                    toggle: { store.toggleCalendarsSection() })
+                        if store.calendarsExpanded {
+                            HStack(spacing: 10) {
+                                Button("All") { store.showAllCalendars() }
+                                    .help("Show every calendar")
+                                Button("None") { store.hideAllCalendars() }
+                                    .help("Hide every calendar")
+                            }
+                            .buttonStyle(.link)
+                            .font(.system(size: 10))
+                            .padding(.horizontal, 22)
+                            .padding(.bottom, 2)
+
+                            ForEach(store.calendarGroups) { group in
+                                if store.calendarGroups.count > 1 {
+                                    Text(group.name.uppercased())
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .tracking(0.4)
+                                        .foregroundStyle(.tertiary)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 22)
+                                        .padding(.top, 4)
+                                }
+                                ForEach(group.calendars) { calendar in
+                                    calendarRow(calendar)
+                                }
+                            }
+                        }
+                    }
+
                     if store.tagsExpanded {
                         if store.allTags.isEmpty {
                             Text("No tags yet — add one from a task's Details panel")
@@ -111,6 +143,40 @@ struct SidebarView: View {
         }
         .frame(width: 208)
         .background(Color.dynamic(light: 0xF3EFEA, dark: 0x18181A))
+    }
+
+    private func calendarRow(_ calendar: CalendarOption) -> some View {
+        let visible = store.isCalendarVisible(calendar.id)
+        return Button {
+            store.toggleCalendar(calendar.id)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: visible ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(visible ? calendar.color : Color.secondary)
+                Text(calendar.title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(visible ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 2)
+                if calendar.isSubscribed {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 8))
+                        .foregroundStyle(.tertiary)
+                }
+                if calendar.isReadOnly {
+                    Image(systemName: "lock")
+                        .font(.system(size: 8))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(visible ? "Hide \(calendar.title)" : "Show \(calendar.title)")
     }
 
     private func groupHeader(_ text: String, expanded: Bool, toggle: (() -> Void)?) -> some View {
