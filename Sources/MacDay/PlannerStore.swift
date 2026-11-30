@@ -48,10 +48,16 @@ final class PlannerStore: ObservableObject {
 
     /// Section visibility — both default to on.
     @Published var showReminders = true {
-        didSet { UserDefaults.standard.set(showReminders, forKey: Self.showRemindersKey) }
+        didSet {
+            UserDefaults.standard.set(showReminders, forKey: Self.showRemindersKey)
+            if didFinishInit { reload() }
+        }
     }
     @Published var showCalendars = true {
-        didSet { UserDefaults.standard.set(showCalendars, forKey: Self.showCalendarsKey) }
+        didSet {
+            UserDefaults.standard.set(showCalendars, forKey: Self.showCalendarsKey)
+            if didFinishInit { reload() }
+        }
     }
 
     /// Calendars available to show, and the one selected (nil = all).
@@ -61,6 +67,8 @@ final class PlannerStore: ObservableObject {
     let eventStore = EKEventStore()
     private var observers: [NSObjectProtocol] = []
     private var reloadGeneration = 0
+    /// Suppresses reload() from the toggles' didSet while init is still running.
+    private var didFinishInit = false
     private let tagBridge = ReminderKitTags()
     private var tagGeneration = 0
 
@@ -114,6 +122,7 @@ final class PlannerStore: ObservableObject {
         observers.append(nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.reload()
         })
+        didFinishInit = true
         refreshAccess()
     }
 
@@ -463,6 +472,7 @@ final class PlannerStore: ObservableObject {
     }
 
     func eventsOn(_ day: Date) -> [EventCard] {
+        guard showCalendars else { return [] }
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
