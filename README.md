@@ -22,13 +22,15 @@ Requires macOS 13 Ventura or later.
 | Sidebar item | What it shows | Shortcut |
 |---|---|---|
 | **My day** | today's tasks (plus anything overdue) with today's events above them | ⌘1 |
-| **Next 5 Days** | today → +4, one section per day, with that day's events | ⌘2 |
+| **Next 5 Days** | today → +4 as five day columns (side by side, horizontal scroll), each with its events and an add field | ⌘2 |
 | **All my tasks** | the four-column board below | ⌘3 |
-| **Calendar** | month grid with per-day task/event counts + the selected day's agenda | ⌘4 |
+| **Calendar** | Month / Week / Day / Agenda — opens in **Week** (time grid), remembers your last choice | ⌘4 |
 | **My Lists** | one row per Reminders list; clicking one opens the same four columns scoped to it | — |
 | **Tags** | one row per `#tag` in use; clicking one opens the board scoped to that tag | — |
 
-⌃⌘S hides the sidebar. In the calendar, click a day for its agenda, page months with ‹ ›, and add a task straight onto the selected day.
+⌃⌘S hides the sidebar. **My Lists** and **Tags** collapse from their disclosure arrows (remembered between launches).
+
+**Calendar** has a timeframe dropdown in the header — Month, Week, Day, Agenda — defaulting to Week and remembering the last pick. Week shows a 6am–11pm time grid with an all-day strip; Day is the same grid for one day; Month is the grid with per-day task/event counts plus the selected day's agenda; Agenda is a day-by-day list for the current week. ‹ › steps by the active timeframe.
 
 ## The board
 
@@ -44,6 +46,7 @@ Requires macOS 13 Ventura or later.
 - **Priority:** right-click → Priority. High / Medium / Low map onto Apple's own priority field, so they show up in Reminders as `!!` / `!` and sort first within a day. A coloured bar on the card's left edge shows it.
 - **Flag:** click the flag on a card (appears on hover) or right-click → Flag. Use the **Flagged** toolbar toggle to see only flagged tasks.
 - **Tags:** right-click → Edit Tags, type `work, bills`. They appear as `#chips`; click a chip to filter the board by it. Search matches tags too.
+- **View menu checkboxes:** Show Reminders, Show Calendars and Flagged Only are native menu toggles.
 - **Lists:** pick a list in the sidebar and the board narrows to it. New tasks land in that list; on All my tasks they go to Reminders' default list. A task typed into a tag's board carries that tag.
 - **Events:** today's and tomorrow's calendar events show at the top of those columns, read-only.
 - **Tag chips:** clicking a `#tag` on a card jumps to that tag's view.
