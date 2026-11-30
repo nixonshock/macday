@@ -85,10 +85,19 @@ struct SidebarView: View {
                         }
                     }
 
-                    if !store.allTags.isEmpty {
-                        groupHeader("Tags", expanded: store.tagsExpanded,
-                                    toggle: { store.toggleTagsSection() })
-                        if store.tagsExpanded {
+                    // Always present, even with no tags — otherwise the section
+                    // silently disappears and there is no way to discover it.
+                    groupHeader("Tags", expanded: store.tagsExpanded,
+                                toggle: { store.toggleTagsSection() })
+                    if store.tagsExpanded {
+                        if store.allTags.isEmpty {
+                            Text("No tags yet — add one from a task's Details panel")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 22)
+                                .padding(.vertical, 3)
+                        } else {
                             ForEach(store.allTags, id: \.self) { tag in
                                 row(.tag(tag), title: "#" + tag)
                             }
