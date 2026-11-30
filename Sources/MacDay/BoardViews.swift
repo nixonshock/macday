@@ -70,8 +70,10 @@ struct RootView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("MacDay")
-        .navigationSubtitle(store.title(for: store.selection))
+        // The window title names the collection you're looking at, so a scoped
+        // board always says which list (or tag) its reminders came from.
+        .navigationTitle(store.title(for: store.selection))
+        .navigationSubtitle("MacDay")
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
             ToolbarItem(placement: .navigation) {
