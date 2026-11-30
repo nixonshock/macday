@@ -93,9 +93,9 @@ struct RootView: View {
                 Toggle("Calendars", isOn: $store.showCalendars)
                     .toggleStyle(.checkbox)
                     .help("Show or hide calendar events")
-            }
-            ToolbarItem(placement: .automatic) {
-                viewMenu
+                Toggle("Flagged", isOn: $store.flaggedOnly)
+                    .toggleStyle(.checkbox)
+                    .help("Only show tasks flagged as important")
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -170,19 +170,6 @@ struct RootView: View {
         .padding(.vertical, 8)
     }
 
-    private var viewMenu: some View {
-        Menu {
-            Toggle("Flagged Only", isOn: $store.flaggedOnly)
-            Divider()
-            Button("Show All Calendars") { store.showAllCalendars() }
-            Button("Hide All Calendars") { store.hideAllCalendars() }
-        } label: {
-            Label("View", systemImage: store.hasActiveFilters
-                  ? "line.3.horizontal.decrease.circle.fill"
-                  : "line.3.horizontal.decrease.circle")
-        }
-        .help("Show or hide reminders and calendars, and pick which calendar to show")
-    }
 }
 
 struct AccessNeededView: View {
