@@ -113,26 +113,54 @@ struct BoardView: View {
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
             ToolbarItem(placement: .automatic) {
-                Picker(selection: Binding(
-                    get: { store.selectedListID ?? "" },
-                    set: { store.selectList($0.isEmpty ? nil : $0) }
-                )) {
-                    Text("All Lists").tag("")
-                    ForEach(store.lists) { list in
-                        Text(list.title).tag(list.id)
+                Menu {
+                    Button { store.showReminders.toggle() } label: {
+                        if store.showReminders {
+                            Label("Show Reminders", systemImage: "checkmark")
+                        } else {
+                            Text("Show Reminders")
+                        }
+                    }
+                    Button { store.showCalendars.toggle() } label: {
+                        if store.showCalendars {
+                            Label("Show Calendars", systemImage: "checkmark")
+                        } else {
+                            Text("Show Calendars")
+                        }
+                    }
+                    Divider()
+                    Picker("Reminders list", selection: Binding(
+                        get: { store.selectedListID ?? "" },
+                        set: { store.selectList($0.isEmpty ? nil : $0) }
+                    )) {
+                        Text("All Lists").tag("")
+                        ForEach(store.lists) { list in
+                            Text(list.title).tag(list.id)
+                        }
+                    }
+                    Picker("Calendar", selection: Binding(
+                        get: { store.selectedCalendarID ?? "" },
+                        set: { store.selectCalendar($0.isEmpty ? nil : $0) }
+                    )) {
+                        Text("All Calendars").tag("")
+                        ForEach(store.calendars) { calendar in
+                            Text(calendar.title).tag(calendar.id)
+                        }
+                    }
+                    Divider()
+                    Button { store.flaggedOnly.toggle() } label: {
+                        if store.flaggedOnly {
+                            Label("Flagged Only", systemImage: "checkmark")
+                        } else {
+                            Text("Flagged Only")
+                        }
                     }
                 } label: {
-                    Label("List", systemImage: "line.3.horizontal.decrease.circle")
+                    Label("View", systemImage: store.hasActiveFilters
+                          ? "line.3.horizontal.decrease.circle.fill"
+                          : "line.3.horizontal.decrease.circle")
                 }
-                .pickerStyle(.menu)
-                .help("Show one Reminders list, or all of them")
-            }
-            ToolbarItem(placement: .automatic) {
-                Toggle(isOn: $store.flaggedOnly) {
-                    Label("Flagged", systemImage: "flag")
-                }
-                .toggleStyle(.button)
-                .help("Show only flagged tasks")
+                .help("Show or hide reminders and calendars, and pick which list or calendar to show")
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -167,7 +195,9 @@ struct ColumnView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .lineLimit(1)
                     .layoutPriority(1)
-                addButton
+                if store.showReminders {
+                    addButton
+                }
                 Spacer(minLength: 4)
                 if !tasks.isEmpty {
                     Text("\(tasks.count)")
@@ -191,7 +221,7 @@ struct ColumnView: View {
                                                     removal: .opacity.combined(with: .scale(scale: 0.95))))
                     }
                     if tasks.isEmpty && events.isEmpty && !ui.isAdding {
-                        Text(store.searchText.isEmpty ? column.emptyText : "No matches.")
+                        Text(emptyMessage)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
@@ -224,6 +254,16 @@ struct ColumnView: View {
             store.focusColumn = nil
             startAdding()
         }
+    }
+
+    private var emptyMessage: String {
+        if !store.showReminders && !store.showCalendars {
+            return "Reminders and calendars are both hidden."
+        }
+        if !store.searchText.isEmpty {
+            return "No matches."
+        }
+        return column.emptyText
     }
 
     private var addButton: some View {

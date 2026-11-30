@@ -23,15 +23,39 @@ final class PlannerStore: ObservableObject {
     /// Task shown in the inspector panel (nil = panel closed).
     @Published var inspectedTaskID: String?
 
+    /// Section visibility — both default to on.
+    @Published var showReminders = true {
+        didSet { UserDefaults.standard.set(showReminders, forKey: Self.showRemindersKey) }
+    }
+    @Published var showCalendars = true {
+        didSet { UserDefaults.standard.set(showCalendars, forKey: Self.showCalendarsKey) }
+    }
+
+    /// Calendars available to show, and the one selected (nil = all).
+    @Published private(set) var calendars: [CalendarOption] = []
+    @Published private(set) var selectedCalendarID: String?
+
     let eventStore = EKEventStore()
     private var observers: [NSObjectProtocol] = []
     private var reloadGeneration = 0
 
     private static let selectedListKey = "selectedReminderListID"
+    private static let selectedCalendarKey = "selectedEventCalendarID"
+    private static let showRemindersKey = "showRemindersSection"
+    private static let showCalendarsKey = "showCalendarsSection"
 
     init() {
-        let saved = UserDefaults.standard.string(forKey: Self.selectedListKey)
+        let defaults = UserDefaults.standard
+        let saved = defaults.string(forKey: Self.selectedListKey)
         selectedListID = (saved?.isEmpty ?? true) ? nil : saved
+        let savedCalendar = defaults.string(forKey: Self.selectedCalendarKey)
+        selectedCalendarID = (savedCalendar?.isEmpty ?? true) ? nil : savedCalendar
+        if defaults.object(forKey: Self.showRemindersKey) != nil {
+            showReminders = defaults.bool(forKey: Self.showRemindersKey)
+        }
+        if defaults.object(forKey: Self.showCalendarsKey) != nil {
+            showCalendars = defaults.bool(forKey: Self.showCalendarsKey)
+        }
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: .EKEventStoreChanged, object: eventStore, queue: .main) { [weak self] _ in
@@ -128,6 +152,31 @@ final class PlannerStore: ObservableObject {
         return eventStore.calendar(withIdentifier: id)
     }
 
+    /// nil = every calendar.
+    func selectCalendar(_ id: String?) {
+        guard selectedCalendarID != id else { return }
+        selectedCalendarID = id
+        UserDefaults.standard.set(id ?? "", forKey: Self.selectedCalendarKey)
+        reload()
+    }
+
+    private func loadCalendars() {
+        let found = eventStore.calendars(for: .event)
+            .map(CalendarOption.init(calendar:))
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        calendars = found
+
+        if let id = selectedCalendarID, !found.contains(where: { $0.id == id }) {
+            selectedCalendarID = nil
+            UserDefaults.standard.set("", forKey: Self.selectedCalendarKey)
+        }
+    }
+
+    private var eventCalendarFilter: [EKCalendar]? {
+        guard let id = selectedCalendarID else { return nil }
+        return eventStore.calendar(withIdentifier: id).map { [$0] }
+    }
+
     // MARK: - Loading
 
     /// Call on the main thread.
@@ -136,8 +185,14 @@ final class PlannerStore: ObservableObject {
         bounds = b
 
         if calendarAccess == .granted {
-            loadEvents(bounds: b)
+            loadCalendars()
+            if showCalendars {
+                loadEvents(bounds: b)
+            } else {
+                events = [:]
+            }
         } else {
+            calendars = []
             events = [:]
         }
 
@@ -148,6 +203,11 @@ final class PlannerStore: ObservableObject {
         }
 
         loadLists()
+
+        guard showReminders else {
+            tasks = [:]
+            return
+        }
 
         let calendarFilter: [EKCalendar]? = selectedCalendar.map { [$0] }
         let predicate = eventStore.predicateForIncompleteReminders(
@@ -165,7 +225,7 @@ final class PlannerStore: ObservableObject {
 
     private func loadEvents(bounds b: DayBounds) {
         let predicate = eventStore.predicateForEvents(
-            withStart: b.startToday, end: b.startDayAfter, calendars: nil)
+            withStart: b.startToday, end: b.startDayAfter, calendars: eventCalendarFilter)
         let all = eventStore.events(matching: predicate)
             .filter { $0.status != .canceled }
             .map(EventCard.init(event:))
@@ -216,6 +276,7 @@ final class PlannerStore: ObservableObject {
     }
 
     func visibleTasks(in column: Column) -> [TaskCard] {
+        guard showReminders else { return [] }
         var list = tasks[column] ?? []
         if flaggedOnly { list = list.filter(\.flagged) }
         let q = searchText.trimmingCharacters(in: .whitespaces)
@@ -225,6 +286,7 @@ final class PlannerStore: ObservableObject {
     }
 
     func visibleEvents(in column: Column) -> [EventCard] {
+        guard showCalendars else { return [] }
         let list = events[column] ?? []
         let q = searchText.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return list }
@@ -234,6 +296,12 @@ final class PlannerStore: ObservableObject {
     func isOverdue(_ task: TaskCard) -> Bool {
         guard let due = task.due else { return false }
         return due < bounds.startToday
+    }
+
+    /// True when anything is hidden or filtered — drives the toolbar icon.
+    var hasActiveFilters: Bool {
+        !showReminders || !showCalendars || flaggedOnly
+            || selectedListID != nil || selectedCalendarID != nil
     }
 
     func task(_ id: String) -> TaskCard? {

@@ -37,6 +37,15 @@ struct MacDayApp: App {
                 Button("Refresh") { store.refreshAccess() }
                     .keyboardShortcut("r", modifiers: .command)
             }
+            CommandMenu("View") {
+                Toggle("Show Reminders", isOn: $store.showReminders)
+                Toggle("Show Calendars", isOn: $store.showCalendars)
+                Toggle("Flagged Only", isOn: $store.flaggedOnly)
+                Divider()
+                Button("Close Details") { store.closeInspector() }
+                    .keyboardShortcut("w", modifiers: [.command, .shift])
+                    .disabled(store.inspectedTaskID == nil)
+            }
         }
     }
 }

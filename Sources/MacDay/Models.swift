@@ -194,6 +194,22 @@ struct ReminderList: Identifiable, Equatable {
     }
 }
 
+struct CalendarOption: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let color: Color
+
+    init(calendar: EKCalendar) {
+        id = calendar.calendarIdentifier
+        title = calendar.title
+        if let cg = calendar.cgColor {
+            color = Color(cgColor: cg)
+        } else {
+            color = .blue
+        }
+    }
+}
+
 // MARK: - Cards
 
 struct TaskCard: Identifiable, Equatable {
