@@ -47,6 +47,7 @@ struct InspectorView: View {
         }
         .frame(width: 320)
         .background(Color.dynamic(light: 0xFFFFFF, dark: 0x252527))
+        .onExitCommand { store.closeInspector() }
         .onAppear { ui.load(task) }
         .onChange(of: task.id) { _ in ui.load(task) }
     }

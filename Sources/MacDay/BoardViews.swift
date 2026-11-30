@@ -60,6 +60,9 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.16), value: store.inspectedTaskID)
+        .onExitCommand {
+            if store.inspectedTaskID != nil { store.closeInspector() }
+        }
     }
 
     private var main: some View {
