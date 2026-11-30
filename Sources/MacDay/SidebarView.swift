@@ -69,23 +69,29 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    groupHeader("Smart lists")
+                    groupHeader("Smart lists", expanded: true, toggle: nil)
                     row(.myDay)
                     row(.next5Days)
                     row(.allTasks)
                     row(.calendar)
 
                     if !store.lists.isEmpty {
-                        groupHeader("My Lists")
-                        ForEach(store.lists) { list in
-                            row(.list(list.id), title: list.title, tint: list.color)
+                        groupHeader("My Lists", expanded: store.listsExpanded,
+                                    toggle: { store.toggleListsSection() })
+                        if store.listsExpanded {
+                            ForEach(store.lists) { list in
+                                row(.list(list.id), title: list.title, tint: list.color)
+                            }
                         }
                     }
 
                     if !store.allTags.isEmpty {
-                        groupHeader("Tags")
-                        ForEach(store.allTags, id: \.self) { tag in
-                            row(.tag(tag), title: "#" + tag)
+                        groupHeader("Tags", expanded: store.tagsExpanded,
+                                    toggle: { store.toggleTagsSection() })
+                        if store.tagsExpanded {
+                            ForEach(store.allTags, id: \.self) { tag in
+                                row(.tag(tag), title: "#" + tag)
+                            }
                         }
                     }
                 }
@@ -98,14 +104,35 @@ struct SidebarView: View {
         .background(Color.dynamic(light: 0xF3EFEA, dark: 0x18181A))
     }
 
-    private func groupHeader(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.7)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 9)
-            .padding(.top, 14)
-            .padding(.bottom, 3)
+    private func groupHeader(_ text: String, expanded: Bool, toggle: (() -> Void)?) -> some View {
+        let label = HStack(spacing: 4) {
+            if toggle != nil {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .frame(width: 9)
+            } else {
+                Color.clear.frame(width: 9, height: 8)
+            }
+            Text(text.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.7)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 9)
+        .padding(.top, 14)
+        .padding(.bottom, 3)
+        .contentShape(Rectangle())
+
+        return Group {
+            if let toggle {
+                Button(action: toggle) { label }
+                    .buttonStyle(.plain)
+                    .help(expanded ? "Collapse \(text)" : "Expand \(text)")
+            } else {
+                label
+            }
+        }
     }
 
     private func row(_ item: SidebarItem, title: String? = nil, tint: Color? = nil) -> some View {

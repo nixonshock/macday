@@ -204,27 +204,87 @@ struct Next5DaysView: View {
     @EnvironmentObject var store: PlannerStore
 
     var body: some View {
-        let calendar = Calendar.current
-        let sections = store.next5Dates.map { day -> TaskSection in
-            let isToday = calendar.isDateInToday(day)
-            let cards = store.filtered(
-                store.sortedForList(store.tasksOn(day, includingOverdue: isToday))
-            )
-            return TaskSection(
-                id: "day-\(day.timeIntervalSince1970)",
-                title: isToday ? "Today" : day.formatted(.dateTime.weekday(.wide)),
-                subtitle: day.formatted(.dateTime.month(.abbreviated).day()),
-                tint: .accentColor,
-                cards: cards,
-                add: { title in store.addTask(title: title, due: day, listID: nil) }
-            )
-        }
-
+        let days = store.next5Dates
         return VStack(spacing: 0) {
             CollectionHeader(title: "Next 5 Days", subtitle: nil, tint: .accentColor, count: nil)
             Divider()
-            TaskSectionsView(sections: sections, showsDate: true)
+            ScrollView(.horizontal, showsIndicators: true) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(days, id: \.self) { day in
+                        DayColumnView(day: day)
+                            .frame(width: 236)
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(16)
+            }
         }
+    }
+}
+
+/// One day rendered as a board column: header, events, tasks, inline add.
+struct DayColumnView: View {
+    let day: Date
+    @EnvironmentObject var store: PlannerStore
+
+    private var isToday: Bool { Calendar.current.isDateInToday(day) }
+
+    var body: some View {
+        let events = store.eventsOn(day)
+        let cards = store.filtered(store.sortedForList(store.tasksOn(day, includingOverdue: isToday)))
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(isToday ? "Today" : day.formatted(.dateTime.weekday(.abbreviated)))
+                    .font(.system(size: 14, weight: .semibold))
+                Text(day.formatted(.dateTime.month(.abbreviated).day()))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if !cards.isEmpty {
+                    Text("\(cards.count)")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(events) { event in
+                        EventCardView(event: event)
+                    }
+                    ForEach(cards) { task in
+                        TaskCardView(task: task, column: store.column(for: task), showsDate: false)
+                    }
+                    if events.isEmpty && cards.isEmpty {
+                        Text("Nothing this day.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                }
+                .padding(.horizontal, 10)
+            }
+
+            InlineAddTask(placeholder: "Add task") { title in
+                store.addTask(title: title, due: day, listID: nil)
+            }
+            .padding(10)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(isToday ? Column.today.background
+                              : Color.dynamic(light: 0xF7F4F0, dark: 0x242427))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isToday ? Column.today.accent.opacity(0.35) : Color.primary.opacity(0.06))
+        )
     }
 }
 

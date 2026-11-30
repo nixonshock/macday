@@ -109,7 +109,7 @@ struct RootView: View {
             // sidebar's list/tag scope narrows the same four columns.
             BoardView()
         case .calendar:
-            CalendarMonthView()
+            CalendarView()
         }
     }
 
@@ -129,20 +129,8 @@ struct RootView: View {
 
     private var viewMenu: some View {
         Menu {
-            Button { store.showReminders.toggle() } label: {
-                if store.showReminders {
-                    Label("Show Reminders", systemImage: "checkmark")
-                } else {
-                    Text("Show Reminders")
-                }
-            }
-            Button { store.showCalendars.toggle() } label: {
-                if store.showCalendars {
-                    Label("Show Calendars", systemImage: "checkmark")
-                } else {
-                    Text("Show Calendars")
-                }
-            }
+            Toggle("Show Reminders", isOn: $store.showReminders)
+            Toggle("Show Calendars", isOn: $store.showCalendars)
             Divider()
             Picker("Calendar", selection: Binding(
                 get: { store.selectedCalendarID ?? "" },
@@ -154,13 +142,7 @@ struct RootView: View {
                 }
             }
             Divider()
-            Button { store.flaggedOnly.toggle() } label: {
-                if store.flaggedOnly {
-                    Label("Flagged Only", systemImage: "checkmark")
-                } else {
-                    Text("Flagged Only")
-                }
-            }
+            Toggle("Flagged Only", isOn: $store.flaggedOnly)
         } label: {
             Label("View", systemImage: store.hasActiveFilters
                   ? "line.3.horizontal.decrease.circle.fill"

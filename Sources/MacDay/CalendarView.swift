@@ -1,0 +1,477 @@
+import SwiftUI
+
+// MARK: - Scale
+
+enum CalendarScale: String, CaseIterable, Identifiable {
+    case month, week, day, agenda
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .month: return "Month"
+        case .week: return "Week"
+        case .day: return "Day"
+        case .agenda: return "Agenda"
+        }
+    }
+}
+
+/// Month grid, week time grid, single-day time grid, and agenda — one header,
+/// four bodies. Scale is remembered between launches.
+struct CalendarView: View {
+    @EnvironmentObject var store: PlannerStore
+
+    private var calendar: Calendar { Calendar.current }
+
+    private let startHour = 6
+    private let endHour = 23
+    private let rowHeight: CGFloat = 46
+    private let gutter: CGFloat = 46
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            switch store.calendarScale {
+            case .month:
+                monthBody
+            case .week:
+                timeGrid(days: store.weekDays)
+            case .day:
+                timeGrid(days: [store.selectedDay])
+            case .agenda:
+                agendaBody
+            }
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text(periodTitle)
+                .font(.system(size: 18, weight: .semibold))
+                .lineLimit(1)
+
+            Spacer()
+
+            Button {
+                store.shiftPeriod(-1)
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .buttonStyle(.borderless)
+            .help("Previous")
+
+            Button("Today") { store.goToToday() }
+                .buttonStyle(.borderless)
+
+            Button {
+                store.shiftPeriod(1)
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .buttonStyle(.borderless)
+            .help("Next")
+
+            Menu {
+                Picker("Timeframe", selection: scaleBinding) {
+                    ForEach(CalendarScale.allCases) { scale in
+                        Text(scale.title).tag(scale)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(store.calendarScale.title.uppercased())
+                        .font(.system(size: 11, weight: .semibold))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Month, week, day or agenda")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private var scaleBinding: Binding<CalendarScale> {
+        Binding(
+            get: { store.calendarScale },
+            set: { store.selectScale($0) }
+        )
+    }
+
+    private var periodTitle: String {
+        switch store.calendarScale {
+        case .month:
+            return store.visibleMonth.formatted(.dateTime.month(.wide).year())
+        case .week:
+            let days = store.weekDays
+            guard let first = days.first, let last = days.last else { return "Week" }
+            return first.formatted(.dateTime.month(.abbreviated).day())
+                + " – " + last.formatted(.dateTime.month(.abbreviated).day().year())
+        case .day:
+            return store.selectedDay.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        case .agenda:
+            return "Agenda"
+        }
+    }
+
+    // MARK: - Month
+
+    private var monthBody: some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                weekdayHeader
+                monthGrid
+            }
+            .frame(minWidth: 430)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+            Divider()
+            monthAgenda
+                .frame(width: 320)
+        }
+    }
+
+    private var weekdayHeader: some View {
+        HStack(spacing: 6) {
+            ForEach(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], id: \.self) { day in
+                Text(day)
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.4)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
+    private var monthGrid: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 7)
+        return LazyVGrid(columns: columns, spacing: 6) {
+            ForEach(store.monthGridDays, id: \.self) { day in
+                dayCell(day)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+    }
+
+    private func dayCell(_ day: Date) -> some View {
+        let inMonth = calendar.isDate(day, equalTo: store.visibleMonth, toGranularity: .month)
+        let isToday = calendar.isDateInToday(day)
+        let isSelected = calendar.isDate(day, inSameDayAs: store.selectedDay)
+        let tasks = store.filtered(store.tasksOn(day, includingOverdue: isToday))
+        let events = store.eventsOn(day)
+
+        return Button {
+            store.selectDay(day)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(calendar.component(.day, from: day))")
+                    .font(.system(size: 12, weight: isToday ? .bold : .medium, design: .rounded))
+                    .foregroundStyle(numberColor(inMonth: inMonth, isToday: isToday))
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(isToday ? Color.accentColor : Color.clear))
+
+                if !tasks.isEmpty || !events.isEmpty {
+                    HStack(spacing: 3) {
+                        if !tasks.isEmpty {
+                            Circle()
+                                .fill(Color.dynamic(light: 0xE07A52, dark: 0xF0A07F))
+                                .frame(width: 5, height: 5)
+                            Text("\(tasks.count)")
+                                .font(.system(size: 9, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        if !events.isEmpty {
+                            Circle()
+                                .fill(Color.dynamic(light: 0x4C7FC4, dark: 0x82AEE8))
+                                .frame(width: 5, height: 5)
+                            Text("\(events.count)")
+                                .font(.system(size: 9, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(cellFill(inMonth: inMonth, isSelected: isSelected))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(isToday ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.06))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+    }
+
+    private func numberColor(inMonth: Bool, isToday: Bool) -> Color {
+        if isToday { return .white }
+        return inMonth ? .primary : .secondary.opacity(0.5)
+    }
+
+    private func cellFill(inMonth: Bool, isSelected: Bool) -> Color {
+        if isSelected { return Color.accentColor.opacity(0.14) }
+        return Color(nsColor: .textBackgroundColor).opacity(inMonth ? 1 : 0.4)
+    }
+
+    private var monthAgenda: some View {
+        let day = store.selectedDay
+        let isToday = calendar.isDateInToday(day)
+        let events = store.eventsOn(day)
+        let tasks = store.filtered(store.tasksOn(day, includingOverdue: isToday))
+
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(day.formatted(.dateTime.weekday(.wide)))
+                    .font(.system(size: 17, weight: .semibold))
+                Text(day.formatted(.dateTime.month(.wide).day().year()))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+
+            Divider()
+
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(events) { event in
+                        EventCardView(event: event)
+                    }
+                    ForEach(tasks) { task in
+                        TaskCardView(task: task, column: store.column(for: task), showsDate: false)
+                    }
+                    if events.isEmpty && tasks.isEmpty {
+                        Text("Nothing on this day.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 20)
+                    }
+                }
+                .padding(14)
+            }
+
+            Divider()
+
+            InlineAddTask(placeholder: "Add task on this day") { title in
+                store.addTask(title: title, due: day, listID: nil)
+            }
+            .padding(12)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color.dynamic(light: 0xFCFAF7, dark: 0x222224))
+    }
+
+    // MARK: - Week / day time grid
+
+    private func timeGrid(days: [Date]) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Color.clear
+                    .frame(width: gutter)
+                ForEach(days, id: \.self) { day in
+                    dayHeader(day, isLast: day == days.last)
+                }
+            }
+            .padding(.vertical, 4)
+
+            allDayRow(days: days)
+            Divider()
+
+            ScrollView {
+                HStack(alignment: .top, spacing: 0) {
+                    hourGutter
+                    ForEach(days, id: \.self) { day in
+                        timeColumn(day)
+                    }
+                }
+            }
+        }
+    }
+
+    private func dayHeader(_ day: Date, isLast: Bool) -> some View {
+        let isToday = calendar.isDateInToday(day)
+        let isSelected = calendar.isDate(day, inSameDayAs: store.selectedDay)
+        return Button {
+            store.selectDay(day)
+        } label: {
+            VStack(spacing: 2) {
+                Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased())
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(0.4)
+                    .foregroundStyle(.secondary)
+                Text("\(calendar.component(.day, from: day))")
+                    .font(.system(size: 14, weight: isToday ? .bold : .medium, design: .rounded))
+                    .foregroundStyle(isToday ? Color.white : Color.primary)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(isToday ? Color.accentColor : (isSelected ? Color.primary.opacity(0.08) : Color.clear)))
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            if !isLast {
+                Rectangle().fill(Color.primary.opacity(0.06)).frame(width: 1)
+            }
+        }
+    }
+
+    private func allDayRow(days: [Date]) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            Text("all-day")
+                .font(.system(size: 8, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: gutter, alignment: .trailing)
+                .padding(.trailing, 4)
+
+            ForEach(days, id: \.self) { day in
+                let allDay = store.allDayEventsOn(day)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(allDay) { event in
+                        Text(event.title)
+                            .font(.system(size: 9, weight: .medium))
+                            .lineLimit(1)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(event.color.opacity(0.85))
+                            )
+                    }
+                    if allDay.isEmpty {
+                        Color.clear.frame(height: 4)
+                    }
+                }
+                .padding(.horizontal, 2)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        }
+        .padding(.bottom, 4)
+    }
+
+    private var hourGutter: some View {
+        VStack(spacing: 0) {
+            ForEach(startHour..<endHour, id: \.self) { hour in
+                Text(hourLabel(hour))
+                    .font(.system(size: 9, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: gutter, height: rowHeight, alignment: .topTrailing)
+                    .padding(.trailing, 5)
+                    .offset(y: -5)
+            }
+        }
+    }
+
+    private func hourLabel(_ hour: Int) -> String {
+        let suffix = hour < 12 ? "AM" : "PM"
+        let display = hour % 12 == 0 ? 12 : hour % 12
+        return "\(display)\(suffix)"
+    }
+
+    private func timeColumn(_ day: Date) -> some View {
+        let events = store.timedEventsOn(day)
+        let isToday = calendar.isDateInToday(day)
+
+        return VStack(spacing: 0) {
+            ForEach(startHour..<endHour, id: \.self) { _ in
+                VStack(spacing: 0) {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.06))
+                        .frame(height: 1)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: rowHeight)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            ForEach(events) { event in
+                eventBlock(event, on: day)
+                    .offset(y: offsetY(event, on: day))
+            }
+        }
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.06))
+                .frame(width: 1)
+        }
+        .background(isToday ? Color.accentColor.opacity(0.03) : Color.clear)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func eventBlock(_ event: EventCard, on day: Date) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(event.title)
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(2)
+            Text(event.start.formatted(date: .omitted, time: .shortened))
+                .font(.system(size: 9))
+                .opacity(0.85)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: blockHeight(event), alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(event.color.opacity(0.88))
+        )
+        .padding(.horizontal, 2)
+        .help(event.title + " · " + event.start.formatted(date: .omitted, time: .shortened)
+              + " – " + event.end.formatted(date: .omitted, time: .shortened))
+    }
+
+    private func minutesFromGridStart(_ date: Date, on day: Date) -> CGFloat {
+        let dayStart = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: day) ?? day
+        return CGFloat(date.timeIntervalSince(dayStart) / 60)
+    }
+
+    private func offsetY(_ event: EventCard, on day: Date) -> CGFloat {
+        let minutes = minutesFromGridStart(event.start, on: day)
+        return max(0, minutes * (rowHeight / 60))
+    }
+
+    private func blockHeight(_ event: EventCard) -> CGFloat {
+        let minutes = event.end.timeIntervalSince(event.start) / 60
+        return max(22, CGFloat(minutes) * (rowHeight / 60))
+    }
+
+    // MARK: - Agenda
+
+    private var agendaBody: some View {
+        let sections = store.weekDays.map { day -> TaskSection in
+            let tasks = store.filtered(
+                store.sortedForList(store.tasksOn(day, includingOverdue: calendar.isDateInToday(day)))
+            )
+            return TaskSection(
+                id: "agenda-\(day.timeIntervalSince1970)",
+                title: day.formatted(.dateTime.weekday(.wide)),
+                subtitle: day.formatted(.dateTime.month(.abbreviated).day()),
+                tint: .accentColor,
+                cards: tasks,
+                add: nil
+            )
+        }
+        return TaskSectionsView(sections: sections, showsDate: false)
+    }
+}

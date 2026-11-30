@@ -31,8 +31,13 @@ final class PlannerStore: ObservableObject {
     @Published var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     /// Events for today .. +6 days, feeding the board and Next 5 Days.
     @Published private(set) var rangeEvents: [EventCard] = []
-    /// Events covering the visible month grid, feeding the calendar view.
-    @Published private(set) var monthEvents: [EventCard] = []
+    /// Events covering the visible month grid plus the selected week.
+    @Published private(set) var windowEvents: [EventCard] = []
+    /// Calendar timeframe (month / week / day / agenda), remembered between launches.
+    @Published var calendarScale: CalendarScale = .week
+    /// Sidebar section disclosure.
+    @Published var listsExpanded = true
+    @Published var tagsExpanded = true
     /// Task shown in the inspector panel (nil = panel closed).
     @Published var inspectedTaskID: String?
 
@@ -56,6 +61,9 @@ final class PlannerStore: ObservableObject {
     private static let selectedCalendarKey = "selectedEventCalendarID"
     private static let showRemindersKey = "showRemindersSection"
     private static let showCalendarsKey = "showCalendarsSection"
+    private static let calendarScaleKey = "calendarScale"
+    private static let listsExpandedKey = "listsSectionExpanded"
+    private static let tagsExpandedKey = "tagsSectionExpanded"
 
     static func monthStart(_ date: Date) -> Date {
         let calendar = Calendar.current
@@ -66,6 +74,16 @@ final class PlannerStore: ObservableObject {
         let defaults = UserDefaults.standard
         if let saved = defaults.string(forKey: Self.selectionKey), !saved.isEmpty {
             selection = SidebarItem(id: saved)
+        }
+        if let savedScale = defaults.string(forKey: Self.calendarScaleKey),
+           let scale = CalendarScale(rawValue: savedScale) {
+            calendarScale = scale
+        }
+        if defaults.object(forKey: Self.listsExpandedKey) != nil {
+            listsExpanded = defaults.bool(forKey: Self.listsExpandedKey)
+        }
+        if defaults.object(forKey: Self.tagsExpandedKey) != nil {
+            tagsExpanded = defaults.bool(forKey: Self.tagsExpandedKey)
         }
         let savedCalendar = defaults.string(forKey: Self.selectedCalendarKey)
         selectedCalendarID = (savedCalendar?.isEmpty ?? true) ? nil : savedCalendar
@@ -202,11 +220,11 @@ final class PlannerStore: ObservableObject {
             loadCalendars()
             loadRangeEvents(bounds: b)
             applyEvents(bounds: b)
-            loadMonthEvents()
+            loadWindowEvents()
         } else {
             calendars = []
             rangeEvents = []
-            monthEvents = []
+            windowEvents = []
             events = [:]
         }
 
@@ -264,18 +282,28 @@ final class PlannerStore: ObservableObject {
         events = result
     }
 
-    private func loadMonthEvents() {
+    /// One fetch wide enough for both the month grid and the selected week.
+    private func loadWindowEvents() {
         guard calendarAccess == .granted, showCalendars else {
-            monthEvents = []
+            windowEvents = []
             return
         }
-        let days = monthGridDays
-        guard let first = days.first, let last = days.last,
-              let end = Calendar.current.date(byAdding: .day, value: 1, to: last) else {
-            monthEvents = []
+        let calendar = Calendar.current
+        var starts: [Date] = []
+        var ends: [Date] = []
+
+        if let first = monthGridDays.first { starts.append(first) }
+        if let first = weekDays.first { starts.append(first) }
+        if let last = monthGridDays.last,
+           let end = calendar.date(byAdding: .day, value: 1, to: last) { ends.append(end) }
+        if let last = weekDays.last,
+           let end = calendar.date(byAdding: .day, value: 1, to: last) { ends.append(end) }
+
+        guard let start = starts.min(), let end = ends.max() else {
+            windowEvents = []
             return
         }
-        monthEvents = fetchEvents(from: first, to: end)
+        windowEvents = fetchEvents(from: start, to: end)
     }
 
     private func apply(_ cards: [TaskCard], bounds b: DayBounds) {
@@ -339,7 +367,7 @@ final class PlannerStore: ObservableObject {
         selection = item
         UserDefaults.standard.set(item.id, forKey: Self.selectionKey)
         if item == .calendar {
-            loadMonthEvents()
+            loadWindowEvents()
         }
     }
 
@@ -422,7 +450,7 @@ final class PlannerStore: ObservableObject {
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
         var seen = Set<String>()
         var found: [EventCard] = []
-        for event in monthEvents + rangeEvents {
+        for event in windowEvents + rangeEvents {
             guard event.start < end && event.end > start else { continue }
             guard seen.insert(event.id).inserted else { continue }
             found.append(event)
@@ -477,6 +505,59 @@ final class PlannerStore: ObservableObject {
         return (0..<42).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
+    /// Monday-first week containing the selected day.
+    var weekDays: [Date] {
+        let calendar = Calendar.current
+        let weekday = calendar.component(.weekday, from: selectedDay)   // 1 = Sunday
+        let offset = (weekday + 5) % 7                                   // Monday-based
+        guard let monday = calendar.date(byAdding: .day, value: -offset, to: selectedDay) else { return [] }
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: monday) }
+    }
+
+    func selectScale(_ scale: CalendarScale) {
+        guard calendarScale != scale else { return }
+        calendarScale = scale
+        UserDefaults.standard.set(scale.rawValue, forKey: Self.calendarScaleKey)
+        loadWindowEvents()
+    }
+
+    func toggleListsSection() {
+        listsExpanded.toggle()
+        UserDefaults.standard.set(listsExpanded, forKey: Self.listsExpandedKey)
+    }
+
+    func toggleTagsSection() {
+        tagsExpanded.toggle()
+        UserDefaults.standard.set(tagsExpanded, forKey: Self.tagsExpandedKey)
+    }
+
+    func allDayEventsOn(_ day: Date) -> [EventCard] {
+        eventsOn(day).filter { $0.isAllDay }
+    }
+
+    func timedEventsOn(_ day: Date) -> [EventCard] {
+        eventsOn(day).filter { !$0.isAllDay }
+    }
+
+    /// ‹ › in the calendar header — steps by the active timeframe.
+    func shiftPeriod(_ direction: Int) {
+        let calendar = Calendar.current
+        switch calendarScale {
+        case .month:
+            shiftMonth(by: direction)
+        case .week, .agenda:
+            guard let moved = calendar.date(byAdding: .day, value: 7 * direction, to: selectedDay) else { return }
+            selectedDay = calendar.startOfDay(for: moved)
+            visibleMonth = Self.monthStart(moved)
+            loadWindowEvents()
+        case .day:
+            guard let moved = calendar.date(byAdding: .day, value: direction, to: selectedDay) else { return }
+            selectedDay = calendar.startOfDay(for: moved)
+            visibleMonth = Self.monthStart(moved)
+            loadWindowEvents()
+        }
+    }
+
     func shiftMonth(by months: Int) {
         let calendar = Calendar.current
         guard let shifted = calendar.date(byAdding: .month, value: months, to: visibleMonth) else { return }
@@ -484,7 +565,7 @@ final class PlannerStore: ObservableObject {
         if !calendar.isDate(selectedDay, equalTo: shifted, toGranularity: .month) {
             selectedDay = calendar.startOfDay(for: shifted)
         }
-        loadMonthEvents()
+        loadWindowEvents()
     }
 
     func selectDay(_ day: Date) {
@@ -493,8 +574,8 @@ final class PlannerStore: ObservableObject {
         selectedDay = start
         if !calendar.isDate(start, equalTo: visibleMonth, toGranularity: .month) {
             visibleMonth = Self.monthStart(start)
-            loadMonthEvents()
         }
+        loadWindowEvents()
     }
 
     func goToToday() {
@@ -503,7 +584,7 @@ final class PlannerStore: ObservableObject {
         selectedDay = today
         visibleMonth = Self.monthStart(today)
         select(.calendar)
-        loadMonthEvents()
+        loadWindowEvents()
     }
 
     func isOverdue(_ task: TaskCard) -> Bool {
