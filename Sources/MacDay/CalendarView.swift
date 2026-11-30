@@ -469,7 +469,7 @@ struct CalendarView: View {
                 subtitle: day.formatted(.dateTime.month(.abbreviated).day()),
                 tint: .accentColor,
                 cards: tasks,
-                add: nil
+                add: { title in store.addTask(title: title, due: day, listID: nil) }
             )
         }
         return TaskSectionsView(sections: sections, showsDate: false)
