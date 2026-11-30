@@ -67,13 +67,11 @@ struct RootView: View {
             if store.calendarAccess == .denied {
                 calendarBanner
             }
+            pageHeader
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        // The window title names the collection you're looking at, so a scoped
-        // board always says which list (or tag) its reminders came from.
-        .navigationTitle(store.title(for: store.selection))
-        .navigationSubtitle("MacDay")
+        .navigationTitle("MacDay")
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -104,6 +102,38 @@ struct RootView: View {
                 }
                 .help("Jump back to today and refresh")
             }
+        }
+    }
+
+    /// The collection name, promoted out of the titlebar so it is unmissable.
+    private var pageHeader: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(store.title(for: store.selection))
+                .font(.system(size: 22, weight: .bold))
+                .lineLimit(1)
+                .layoutPriority(1)
+            if let subtitle = pageSubtitle {
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+    }
+
+    private var pageSubtitle: String? {
+        switch store.selection {
+        case .myDay:
+            return store.bounds.startToday.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        case .allTasks, .list, .tag:
+            let count = store.filtered(store.scoped(store.allTaskCards)).count
+            return count == 1 ? "1 task" : "\(count) tasks"
+        case .next5Days, .calendar:
+            return nil
         }
     }
 

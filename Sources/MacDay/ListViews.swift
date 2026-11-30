@@ -177,13 +177,6 @@ struct MyDayView: View {
         )
 
         return VStack(spacing: 0) {
-            CollectionHeader(
-                title: "My day",
-                subtitle: day.formatted(.dateTime.weekday(.wide).month(.wide).day()),
-                tint: .accentColor,
-                count: cards.count
-            )
-            Divider()
             if !events.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(events) { event in
@@ -206,8 +199,6 @@ struct Next5DaysView: View {
     var body: some View {
         let days = store.next5Dates
         return VStack(spacing: 0) {
-            CollectionHeader(title: "Next 5 Days", subtitle: nil, tint: .accentColor, count: nil)
-            Divider()
             ScrollView(.horizontal, showsIndicators: true) {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(days, id: \.self) { day in
