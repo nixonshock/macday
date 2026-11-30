@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Sidebar selection
 
 enum SidebarItem: Hashable, Identifiable {
-    case board
+    case myDay
     case next5Days
     case allTasks
     case calendar
@@ -12,7 +12,7 @@ enum SidebarItem: Hashable, Identifiable {
 
     var id: String {
         switch self {
-        case .board: return "board"
+        case .myDay: return "myday"
         case .next5Days: return "next5"
         case .allTasks: return "all"
         case .calendar: return "calendar"
@@ -29,19 +29,19 @@ enum SidebarItem: Hashable, Identifiable {
             self = .tag(String(id.dropFirst("tag:".count)))
         } else {
             switch id {
+            case "myday": self = .myDay
             case "next5": self = .next5Days
-            case "all": self = .allTasks
             case "calendar": self = .calendar
-            default: self = .board
+            default: self = .allTasks   // "all", and the old "board" value
             }
         }
     }
 
     var title: String {
         switch self {
-        case .board: return "My Day"
+        case .myDay: return "My day"
         case .next5Days: return "Next 5 Days"
-        case .allTasks: return "All Tasks"
+        case .allTasks: return "All my tasks"
         case .calendar: return "Calendar"
         case .list: return "List"
         case .tag(let value): return "#" + value
@@ -50,7 +50,7 @@ enum SidebarItem: Hashable, Identifiable {
 
     var icon: String {
         switch self {
-        case .board: return "square.grid.2x2"
+        case .myDay: return "sun.max"
         case .next5Days: return "calendar.badge.clock"
         case .allTasks: return "tray.full"
         case .calendar: return "calendar"
@@ -69,8 +69,8 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    groupHeader("Overview")
-                    row(.board)
+                    groupHeader("Smart lists")
+                    row(.myDay)
                     row(.next5Days)
                     row(.allTasks)
                     row(.calendar)

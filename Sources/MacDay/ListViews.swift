@@ -158,6 +158,46 @@ struct TaskSectionsView: View {
     }
 }
 
+// MARK: - My day
+
+struct MyDayView: View {
+    @EnvironmentObject var store: PlannerStore
+
+    var body: some View {
+        let day = store.bounds.startToday
+        let events = store.eventsOn(day)
+        let cards = store.filtered(store.sortedForList(store.tasksOn(day, includingOverdue: true)))
+        let section = TaskSection(
+            id: "myday",
+            title: nil,
+            subtitle: nil,
+            tint: .accentColor,
+            cards: cards,
+            add: { title in store.addTask(title: title, due: day, listID: nil) }
+        )
+
+        return VStack(spacing: 0) {
+            CollectionHeader(
+                title: "My day",
+                subtitle: day.formatted(.dateTime.weekday(.wide).month(.wide).day()),
+                tint: .accentColor,
+                count: cards.count
+            )
+            Divider()
+            if !events.isEmpty {
+                VStack(spacing: 8) {
+                    ForEach(events) { event in
+                        EventCardView(event: event)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+            }
+            TaskSectionsView(sections: [section], showsDate: false)
+        }
+    }
+}
+
 // MARK: - Next 5 Days
 
 struct Next5DaysView: View {
@@ -188,7 +228,7 @@ struct Next5DaysView: View {
     }
 }
 
-// MARK: - All tasks
+// MARK: - All tasks (flat; kept for the future Board/List switcher)
 
 struct AllTasksView: View {
     @EnvironmentObject var store: PlannerStore

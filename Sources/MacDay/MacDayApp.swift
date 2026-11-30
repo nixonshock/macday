@@ -38,7 +38,7 @@ struct MacDayApp: App {
                     .keyboardShortcut("r", modifiers: .command)
             }
             CommandMenu("Go") {
-                Button("My Day") { store.select(.board) }
+                Button("My day") { store.select(.myDay) }
                     .keyboardShortcut("1", modifiers: .command)
                 Button("Next 5 Days") { store.select(.next5Days) }
                     .keyboardShortcut("2", modifiers: .command)

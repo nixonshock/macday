@@ -153,7 +153,7 @@ final class PlannerStore: ObservableObject {
 
         // A list the sidebar points at can disappear (deleted or renamed away).
         if case .list(let id) = selection, !found.contains(where: { $0.id == id }) {
-            select(.board)
+            select(.allTasks)
         }
     }
 
@@ -316,7 +316,7 @@ final class PlannerStore: ObservableObject {
 
     func visibleTasks(in column: Column) -> [TaskCard] {
         guard showReminders else { return [] }
-        var list = tasks[column] ?? []
+        var list = scoped(tasks[column] ?? [])
         if flaggedOnly { list = list.filter(\.flagged) }
         let q = searchText.trimmingCharacters(in: .whitespaces)
             .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
@@ -361,9 +361,23 @@ final class PlannerStore: ObservableObject {
         bounds.column(for: task.due)
     }
 
+    /// Limits cards to the sidebar's list or tag scope. Everything else sees all.
+    func scoped(_ cards: [TaskCard]) -> [TaskCard] {
+        switch selection {
+        case .list(let id):
+            return cards.filter { $0.listID == id }
+        case .tag(let value):
+            return cards.filter { $0.tags.contains(value) }
+        default:
+            return cards
+        }
+    }
+
     func count(for item: SidebarItem) -> Int {
         switch item {
-        case .board, .allTasks:
+        case .myDay:
+            return filtered(tasksOn(bounds.startToday, includingOverdue: true)).count
+        case .allTasks:
             return filtered(allTaskCards).count
         case .next5Days:
             return filtered(next5Cards).count
@@ -552,7 +566,7 @@ final class PlannerStore: ObservableObject {
     }
 
     /// nil due date = Someday. nil listID = the sidebar's list, else Reminders' default.
-    func addTask(title: String, due: Date?, listID: String?) {
+    func addTask(title: String, due: Date?, listID: String?, tag: String? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
@@ -567,6 +581,14 @@ final class PlannerStore: ObservableObject {
         reminder.calendar = list
         if let due {
             reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day], from: due)
+        }
+        // A task typed into a tag's board carries that tag.
+        var inherited: String?
+        if case .tag(let value) = selection { inherited = value }
+        if let tag = tag ?? inherited, !tag.isEmpty {
+            var meta = TaskMeta()
+            meta.tags = [tag]
+            reminder.notes = meta.notes(appendedTo: "")
         }
         save(reminder)
     }

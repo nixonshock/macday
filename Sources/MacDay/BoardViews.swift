@@ -100,18 +100,16 @@ struct RootView: View {
 
     @ViewBuilder private var content: some View {
         switch store.selection {
-        case .board:
-            BoardView()
+        case .myDay:
+            MyDayView()
         case .next5Days:
             Next5DaysView()
-        case .allTasks:
-            AllTasksView()
+        case .allTasks, .list, .tag:
+            // Any.do's board is the default for every task collection; the
+            // sidebar's list/tag scope narrows the same four columns.
+            BoardView()
         case .calendar:
             CalendarMonthView()
-        case .list(let id):
-            ListDetailView(listID: id)
-        case .tag(let tag):
-            TagDetailView(tag: tag)
         }
     }
 
