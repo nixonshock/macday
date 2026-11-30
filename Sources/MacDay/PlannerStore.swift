@@ -23,7 +23,7 @@ final class PlannerStore: ObservableObject {
     // MARK: - Navigation
 
     /// What the sidebar has selected.
-    @Published var selection: SidebarItem = .board
+    @Published var selection: SidebarItem = .allTasks
     @Published var sidebarVisible = true
     /// First day of the month shown in the calendar view.
     @Published var visibleMonth: Date = PlannerStore.monthStart(Date())
