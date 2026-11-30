@@ -92,8 +92,11 @@ final class PlannerStore: ObservableObject {
         if defaults.object(forKey: Self.tagsExpandedKey) != nil {
             tagsExpanded = defaults.bool(forKey: Self.tagsExpandedKey)
         }
-        let savedCalendar = defaults.string(forKey: Self.selectedCalendarKey)
-        selectedCalendarID = (savedCalendar?.isEmpty ?? true) ? nil : savedCalendar
+        // The calendar filter deliberately starts at "All Calendars" every launch.
+        // A remembered per-calendar filter previously made events look missing:
+        // the picker still showed a calendar name, so the board looked empty.
+        selectedCalendarID = nil
+        defaults.removeObject(forKey: Self.selectedCalendarKey)
         if defaults.object(forKey: Self.showRemindersKey) != nil {
             showReminders = defaults.bool(forKey: Self.showRemindersKey)
         }
@@ -281,7 +284,7 @@ final class PlannerStore: ObservableObject {
             rangeEvents = []
             return
         }
-        let end = Calendar.current.date(byAdding: .day, value: 6, to: b.startToday) ?? b.startDayAfter
+        let end = Calendar.current.date(byAdding: .day, value: 16, to: b.startToday) ?? b.startDayAfter
         rangeEvents = fetchEvents(from: b.startToday, to: end)
     }
 
@@ -289,6 +292,11 @@ final class PlannerStore: ObservableObject {
         var result: [Column: [EventCard]] = [:]
         result[.today] = rangeEvents.filter { $0.start < b.startTomorrow && $0.end > b.startToday }
         result[.tomorrow] = rangeEvents.filter { $0.start < b.startDayAfter && $0.end > b.startTomorrow }
+        // Upcoming spans many days, so show the next handful of appointments
+        // with their dates rather than everything out to the fetch limit.
+        result[.upcoming] = Array(
+            rangeEvents.filter { $0.start >= b.startDayAfter }.prefix(6)
+        )
         events = result
     }
 

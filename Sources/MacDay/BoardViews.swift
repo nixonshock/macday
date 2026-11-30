@@ -82,6 +82,14 @@ struct RootView: View {
                 }
                 .help("Show or hide the sidebar (⌃⌘S)")
             }
+            ToolbarItemGroup(placement: .automatic) {
+                Toggle("Reminders", isOn: $store.showReminders)
+                    .toggleStyle(.checkbox)
+                    .help("Show or hide reminders on the board")
+                Toggle("Calendars", isOn: $store.showCalendars)
+                    .toggleStyle(.checkbox)
+                    .help("Show or hide calendar events")
+            }
             ToolbarItem(placement: .automatic) {
                 viewMenu
             }
@@ -129,9 +137,6 @@ struct RootView: View {
 
     private var viewMenu: some View {
         Menu {
-            Toggle("Show Reminders", isOn: $store.showReminders)
-            Toggle("Show Calendars", isOn: $store.showCalendars)
-            Divider()
             Picker("Calendar", selection: Binding(
                 get: { store.selectedCalendarID ?? "" },
                 set: { store.selectCalendar($0.isEmpty ? nil : $0) }
@@ -226,7 +231,7 @@ struct ColumnView: View {
             ScrollView {
                 VStack(spacing: 10) {
                     ForEach(events) { event in
-                        EventCardView(event: event)
+                        EventCardView(event: event, showsDate: column == .upcoming)
                     }
                     ForEach(tasks) { task in
                         TaskCardView(task: task, column: column)
@@ -554,6 +559,8 @@ struct TaskCardView: View {
 
 struct EventCardView: View {
     let event: EventCard
+    /// Upcoming shows the day an appointment is on; today/tomorrow do not need it.
+    var showsDate: Bool = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -583,9 +590,13 @@ struct EventCardView: View {
     }
 
     private var timeText: String {
-        if event.isAllDay { return "All day" }
+        let day = event.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        if event.isAllDay {
+            return showsDate ? day + " · All day" : "All day"
+        }
         let start = event.start.formatted(date: .omitted, time: .shortened)
         let end = event.end.formatted(date: .omitted, time: .shortened)
-        return "\(start) – \(end)"
+        let range = "\(start) – \(end)"
+        return showsDate ? day + " · " + range : range
     }
 }
