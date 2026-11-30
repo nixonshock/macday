@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Day Planner.app" and installs it into /Applications.
+# Builds "MacDay.app" and installs it into /Applications.
 # Usage:  ./install.sh            build + install + launch
 #         ./install.sh --no-install   just build into ./build
 set -euo pipefail
@@ -15,11 +15,11 @@ echo "▸ Compiling (first build takes a minute)…"
 swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
 
-APP="build/Day Planner.app"
+APP="build/MacDay.app"
 echo "▸ Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/DayPlanner" "$APP/Contents/MacOS/DayPlanner"
+cp "$BIN_DIR/MacDay" "$APP/Contents/MacOS/MacDay"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
@@ -37,8 +37,8 @@ if [[ ! -w "$DEST" ]]; then
   DEST="$HOME/Applications"
   mkdir -p "$DEST"
 fi
-pkill -x DayPlanner 2>/dev/null || true
-rm -rf "$DEST/Day Planner.app"
-ditto "$APP" "$DEST/Day Planner.app"
-echo "✓ Installed to $DEST/Day Planner.app"
-open "$DEST/Day Planner.app"
+pkill -x MacDay 2>/dev/null || true
+rm -rf "$DEST/MacDay.app"
+ditto "$APP" "$DEST/MacDay.app"
+echo "✓ Installed to $DEST/MacDay.app"
+open "$DEST/MacDay.app"

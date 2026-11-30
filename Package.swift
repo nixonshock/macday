@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "DayPlanner",
+    name: "MacDay",
     platforms: [.macOS(.v13)],
     targets: [
         .executableTarget(
-            name: "DayPlanner",
-            path: "Sources/DayPlanner"
+            name: "MacDay",
+            path: "Sources/MacDay"
         )
     ]
 )

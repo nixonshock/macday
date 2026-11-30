@@ -16,6 +16,8 @@ final class CardUIState: ObservableObject {
     @Published var checked = false
     @Published var renaming = false
     @Published var draft = ""
+    @Published var editingTags = false
+    @Published var tagDraft = ""
 }
 
 // MARK: - Root
@@ -55,9 +57,9 @@ struct AccessNeededView: View {
             Image(systemName: "checklist")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(.secondary)
-            Text("Day Planner needs access to Reminders")
+            Text("MacDay needs access to Reminders")
                 .font(.title2.weight(.semibold))
-            Text("Your tasks live in Apple Reminders. Turn on Full Access for Day Planner in System Settings → Privacy & Security → Reminders, then come back.")
+            Text("Your tasks live in Apple Reminders. Turn on Full Access for MacDay in System Settings → Privacy & Security → Reminders, then come back.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 420)
@@ -99,10 +101,32 @@ struct BoardView: View {
             }
             .padding(16)
         }
-        .navigationTitle("Day Planner")
+        .navigationTitle("MacDay")
         .navigationSubtitle(store.bounds.startToday.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-        .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search")
+        .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Picker(selection: Binding(
+                    get: { store.selectedListID ?? "" },
+                    set: { store.selectList($0.isEmpty ? nil : $0) }
+                )) {
+                    Text("All Lists").tag("")
+                    ForEach(store.lists) { list in
+                        Text(list.title).tag(list.id)
+                    }
+                } label: {
+                    Label("List", systemImage: "line.3.horizontal.decrease.circle")
+                }
+                .pickerStyle(.menu)
+                .help("Show one Reminders list, or all of them")
+            }
+            ToolbarItem(placement: .automatic) {
+                Toggle(isOn: $store.flaggedOnly) {
+                    Label("Flagged", systemImage: "flag")
+                }
+                .toggleStyle(.button)
+                .help("Show only flagged tasks")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.searchText = ""
@@ -312,15 +336,67 @@ struct TaskCardView: View {
                         .font(.caption)
                         .foregroundStyle(store.isOverdue(task) ? Color.red : Color.secondary)
                 }
+                if ui.editingTags {
+                    TextField("tags, separated by commas", text: $ui.tagDraft)
+                        .textFieldStyle(.plain)
+                        .font(.caption)
+                        .focused($renameFocused)
+                        .onSubmit(commitTags)
+                        .onExitCommand { ui.editingTags = false }
+                        .onChange(of: renameFocused) { focused in
+                            if !focused && ui.editingTags { commitTags() }
+                        }
+                } else if !task.tags.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(task.tags, id: \.self) { tag in
+                            Button {
+                                store.searchText = tag
+                            } label: {
+                                Text("#\(tag)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Filter by #\(tag)")
+                        }
+                    }
+                    .padding(.top, 1)
+                }
             }
             Spacer(minLength: 0)
-            Circle()
-                .fill(task.listColor)
-                .frame(width: 7, height: 7)
-                .padding(.top, 6)
-                .help(task.listName)
+
+            HStack(spacing: 8) {
+                Button {
+                    store.setFlagged(task.id, !task.flagged)
+                } label: {
+                    Image(systemName: task.flagged ? "flag.fill" : "flag")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(task.flagged ? Color.orange
+                                         : Color.secondary.opacity(ui.hovering ? 0.9 : 0))
+                }
+                .buttonStyle(.plain)
+                .help(task.flagged ? "Remove flag" : "Flag this task")
+
+                Circle()
+                    .fill(task.listColor)
+                    .frame(width: 7, height: 7)
+                    .help(task.listName)
+            }
+            .padding(.top, 4)
         }
         .modifier(CardBackground(hovering: ui.hovering))
+        .overlay(alignment: .leading) {
+            if task.priority != .none {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(task.priority.color)
+                    .frame(width: 3)
+                    .padding(.vertical, 9)
+                    .help("\(task.priority.title) priority")
+            }
+        }
         .onHover { ui.hovering = $0 }
         .draggable(task.id) {
             Text(task.title)
@@ -329,10 +405,35 @@ struct TaskCardView: View {
         }
         .contextMenu {
             Button("Rename") { startRename() }
+            Button("Edit Tags…") { startTagEdit() }
+            Menu("Priority") {
+                ForEach(TaskPriority.allCases) { level in
+                    Button {
+                        store.setPriority(task.id, level)
+                    } label: {
+                        if task.priority == level {
+                            Label(level.title, systemImage: "checkmark")
+                        } else {
+                            Text(level.title)
+                        }
+                    }
+                }
+            }
+            Button(task.flagged ? "Remove Flag" : "Flag") {
+                store.setFlagged(task.id, !task.flagged)
+            }
             Menu("Move to") {
                 ForEach(Column.allCases) { target in
                     Button(target.title) { store.move(task.id, to: target) }
                         .disabled(target == column)
+                }
+            }
+            if store.lists.count > 1 {
+                Menu("Move to List") {
+                    ForEach(store.lists) { list in
+                        Button(list.title) { store.moveToList(task.id, listID: list.id) }
+                            .disabled(list.title == task.listName)
+                    }
                 }
             }
             Divider()
@@ -379,6 +480,17 @@ struct TaskCardView: View {
     private func commitRename() {
         ui.renaming = false
         store.rename(task.id, to: ui.draft)
+    }
+
+    private func startTagEdit() {
+        ui.tagDraft = task.tags.joined(separator: ", ")
+        ui.editingTags = true
+        DispatchQueue.main.async { renameFocused = true }
+    }
+
+    private func commitTags() {
+        ui.editingTags = false
+        store.setTags(task.id, ui.tagDraft)
     }
 }
 

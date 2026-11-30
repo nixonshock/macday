@@ -16,11 +16,21 @@ final class PlannerStore: ObservableObject {
     @Published var focusColumn: Column?
     @Published var errorMessage: String?
 
+    /// Reminders lists, and which one the board is filtered to (nil = all).
+    @Published private(set) var lists: [ReminderList] = []
+    @Published private(set) var selectedListID: String?
+    @Published var flaggedOnly = false
+
     let eventStore = EKEventStore()
     private var observers: [NSObjectProtocol] = []
     private var reloadGeneration = 0
 
+    private static let selectedListKey = "selectedReminderListID"
+
     init() {
+        let saved = UserDefaults.standard.string(forKey: Self.selectedListKey)
+        selectedListID = (saved?.isEmpty ?? true) ? nil : saved
+
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: .EKEventStoreChanged, object: eventStore, queue: .main) { [weak self] _ in
             self?.reload()
@@ -88,6 +98,34 @@ final class PlannerStore: ObservableObject {
         }
     }
 
+    // MARK: - Lists
+
+    /// nil = every list.
+    func selectList(_ id: String?) {
+        guard selectedListID != id else { return }
+        selectedListID = id
+        UserDefaults.standard.set(id ?? "", forKey: Self.selectedListKey)
+        reload()
+    }
+
+    private func loadLists() {
+        let found = eventStore.calendars(for: .reminder)
+            .map(ReminderList.init(calendar:))
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        lists = found
+
+        // Drop a stale selection (list deleted or renamed away) instead of showing an empty board.
+        if let id = selectedListID, !found.contains(where: { $0.id == id }) {
+            selectedListID = nil
+            UserDefaults.standard.set("", forKey: Self.selectedListKey)
+        }
+    }
+
+    private var selectedCalendar: EKCalendar? {
+        guard let id = selectedListID else { return nil }
+        return eventStore.calendar(withIdentifier: id)
+    }
+
     // MARK: - Loading
 
     /// Call on the main thread.
@@ -103,10 +141,15 @@ final class PlannerStore: ObservableObject {
 
         guard reminderAccess == .granted else {
             tasks = [:]
+            lists = []
             return
         }
+
+        loadLists()
+
+        let calendarFilter: [EKCalendar]? = selectedCalendar.map { [$0] }
         let predicate = eventStore.predicateForIncompleteReminders(
-            withDueDateStarting: nil, ending: nil, calendars: nil)
+            withDueDateStarting: nil, ending: nil, calendars: calendarFilter)
         reloadGeneration += 1
         let generation = reloadGeneration
         eventStore.fetchReminders(matching: predicate) { [weak self] reminders in
@@ -146,14 +189,17 @@ final class PlannerStore: ObservableObject {
                     let cal = Calendar.current
                     let lDay = cal.startOfDay(for: l), rDay = cal.startOfDay(for: r)
                     if lDay != rDay { return lDay < rDay }
-                    // Same day: timed items first (by time), then untimed ones.
+                    // Same day: priority first, then timed items, then by time.
+                    if lhs.priority != rhs.priority { return lhs.priority.sortRank < rhs.priority.sortRank }
                     if lhs.hasTime != rhs.hasTime { return lhs.hasTime }
                     if l != r { return l < r }
                     return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
                 case (nil, nil):
-                    return lhs.created > rhs.created   // Someday: newest first
+                    // Someday: priority first, then newest.
+                    if lhs.priority != rhs.priority { return lhs.priority.sortRank < rhs.priority.sortRank }
+                    return lhs.created > rhs.created
                 default:
-                    return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+                    return lhs.priority.sortRank < rhs.priority.sortRank
                 }
             }
         }
@@ -162,11 +208,18 @@ final class PlannerStore: ObservableObject {
 
     // MARK: - Queries for the UI
 
+    private func matchesSearch(_ task: TaskCard, query: String) -> Bool {
+        if task.title.localizedCaseInsensitiveContains(query) { return true }
+        return task.tags.contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
     func visibleTasks(in column: Column) -> [TaskCard] {
-        let list = tasks[column] ?? []
+        var list = tasks[column] ?? []
+        if flaggedOnly { list = list.filter(\.flagged) }
         let q = searchText.trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         guard !q.isEmpty else { return list }
-        return list.filter { $0.title.localizedCaseInsensitiveContains(q) }
+        return list.filter { matchesSearch($0, query: q) }
     }
 
     func visibleEvents(in column: Column) -> [EventCard] {
@@ -179,6 +232,12 @@ final class PlannerStore: ObservableObject {
     func isOverdue(_ task: TaskCard) -> Bool {
         guard let due = task.due else { return false }
         return due < bounds.startToday
+    }
+
+    /// All tags currently in use, for the tag menu.
+    var allTags: [String] {
+        let set = Set(tasks.values.flatMap { $0.flatMap(\.tags) })
+        return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     // MARK: - Writes
@@ -199,10 +258,15 @@ final class PlannerStore: ObservableObject {
     func addTask(title: String, to column: Column) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        guard let list = eventStore.defaultCalendarForNewReminders() else {
-            errorMessage = "No default Reminders list found. Open Reminders and create a list first."
+
+        // New tasks go into the list you're viewing, so the filter never
+        // sweeps a task you just typed straight off the board.
+        let list = selectedCalendar ?? eventStore.defaultCalendarForNewReminders()
+        guard let list else {
+            errorMessage = "No Reminders list available. Open Reminders and create a list first."
             return
         }
+
         let reminder = EKReminder(eventStore: eventStore)
         reminder.title = trimmed
         reminder.calendar = list
@@ -253,6 +317,40 @@ final class PlannerStore: ObservableObject {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let reminder = reminder(id), reminder.title != trimmed else { return }
         reminder.title = trimmed
+        save(reminder)
+    }
+
+    func setPriority(_ id: String, _ priority: TaskPriority) {
+        guard let reminder = reminder(id), reminder.priority != priority.rawValue else { return }
+        reminder.priority = priority.rawValue
+        save(reminder)
+    }
+
+    func setFlagged(_ id: String, _ flagged: Bool) {
+        guard let reminder = reminder(id) else { return }
+        var parsed = TaskMeta.split(reminder.notes)
+        guard parsed.meta.flagged != flagged else { return }
+        parsed.meta.flagged = flagged
+        reminder.notes = parsed.meta.notes(appendedTo: parsed.body)
+        save(reminder)
+    }
+
+    func setTags(_ id: String, _ input: String) {
+        guard let reminder = reminder(id) else { return }
+        var parsed = TaskMeta.split(reminder.notes)
+        let tags = TaskMeta.normalize(input)
+        guard parsed.meta.tags != tags else { return }
+        parsed.meta.tags = tags
+        reminder.notes = parsed.meta.notes(appendedTo: parsed.body)
+        save(reminder)
+    }
+
+    /// Move the reminder into a different Reminders list.
+    func moveToList(_ id: String, listID: String) {
+        guard let reminder = reminder(id),
+              let list = eventStore.calendar(withIdentifier: listID),
+              reminder.calendar?.calendarIdentifier != listID else { return }
+        reminder.calendar = list
         save(reminder)
     }
 

@@ -13,12 +13,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct DayPlannerApp: App {
+struct MacDayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = PlannerStore()
 
     var body: some Scene {
-        Window("Day Planner", id: "main") {
+        Window("MacDay", id: "main") {
             RootView()
                 .environmentObject(store)
                 .frame(minWidth: 900, minHeight: 520)
