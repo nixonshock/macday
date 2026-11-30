@@ -1,0 +1,42 @@
+import SwiftUI
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+
+@main
+struct DayPlannerApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var store = PlannerStore()
+
+    var body: some Scene {
+        Window("Day Planner", id: "main") {
+            RootView()
+                .environmentObject(store)
+                .frame(minWidth: 900, minHeight: 520)
+        }
+        .defaultSize(width: 1180, height: 720)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Task in Today") { store.focusColumn = .today }
+                    .keyboardShortcut("n", modifiers: .command)
+                    .disabled(store.reminderAccess != .granted)
+                Button("New Task in Tomorrow") { store.focusColumn = .tomorrow }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(store.reminderAccess != .granted)
+            }
+            CommandGroup(after: .newItem) {
+                Button("Refresh") { store.refreshAccess() }
+                    .keyboardShortcut("r", modifiers: .command)
+            }
+        }
+    }
+}

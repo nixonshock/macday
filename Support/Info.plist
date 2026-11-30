@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>DayPlanner</string>
+    <key>CFBundleIdentifier</key><string>com.nixonshock.DayPlanner</string>
+    <key>CFBundleName</key><string>Day Planner</string>
+    <key>CFBundleDisplayName</key><string>Day Planner</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSRemindersUsageDescription</key><string>Day Planner shows your reminders on the board and updates their due dates when you move them.</string>
+    <key>NSRemindersFullAccessUsageDescription</key><string>Day Planner shows your reminders on the board and updates their due dates when you move them.</string>
+    <key>NSCalendarsUsageDescription</key><string>Day Planner shows today's and tomorrow's calendar events so you can plan around them.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Day Planner shows today's and tomorrow's calendar events so you can plan around them.</string>
+</dict>
+</plist>
