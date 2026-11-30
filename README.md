@@ -21,12 +21,12 @@ Requires macOS 13 Ventura or later.
 
 | Sidebar item | What it shows | Shortcut |
 |---|---|---|
-| **My Day** | the four-column board below | ⌘1 |
+| **My day** | today's tasks (plus anything overdue) with today's events above them | ⌘1 |
 | **Next 5 Days** | today → +4, one section per day, with that day's events | ⌘2 |
-| **All Tasks** | every open task, grouped by Reminders list | ⌘3 |
+| **All my tasks** | the four-column board below | ⌘3 |
 | **Calendar** | month grid with per-day task/event counts + the selected day's agenda | ⌘4 |
-| **My Lists** | one row per Reminders list, with a count; click to see just that list | — |
-| **Tags** | one row per `#tag` in use; click to see everything carrying it | — |
+| **My Lists** | one row per Reminders list; clicking one opens the same four columns scoped to it | — |
+| **Tags** | one row per `#tag` in use; clicking one opens the board scoped to that tag | — |
 
 ⌃⌘S hides the sidebar. In the calendar, click a day for its agenda, page months with ‹ ›, and add a task straight onto the selected day.
 
@@ -44,7 +44,7 @@ Requires macOS 13 Ventura or later.
 - **Priority:** right-click → Priority. High / Medium / Low map onto Apple's own priority field, so they show up in Reminders as `!!` / `!` and sort first within a day. A coloured bar on the card's left edge shows it.
 - **Flag:** click the flag on a card (appears on hover) or right-click → Flag. Use the **Flagged** toolbar toggle to see only flagged tasks.
 - **Tags:** right-click → Edit Tags, type `work, bills`. They appear as `#chips`; click a chip to filter the board by it. Search matches tags too.
-- **Lists:** pick a list in the sidebar. New tasks land in the list you're viewing — on the board, that's Reminders' default list.
+- **Lists:** pick a list in the sidebar and the board narrows to it. New tasks land in that list; on All my tasks they go to Reminders' default list. A task typed into a tag's board carries that tag.
 - **Events:** today's and tomorrow's calendar events show at the top of those columns, read-only.
 - **Tag chips:** clicking a `#tag` on a card jumps to that tag's view.
 - ⌘R refreshes; everything also refreshes on any Reminders/Calendar change, when the app comes to front, and at midnight.
