@@ -406,6 +406,8 @@ final class PlannerStore: ObservableObject {
                     if lhs.priority != rhs.priority { return lhs.priority.sortRank < rhs.priority.sortRank }
                     if lhs.hasTime != rhs.hasTime { return lhs.hasTime }
                     if l != r { return l < r }
+                    // Same due minute: the task you just added belongs on top.
+                    if lhs.created != rhs.created { return lhs.created > rhs.created }
                     return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
                 case (nil, nil):
                     // Someday: priority first, then newest.
@@ -575,6 +577,7 @@ final class PlannerStore: ObservableObject {
                 break
             }
             if lhs.priority != rhs.priority { return lhs.priority.sortRank < rhs.priority.sortRank }
+            if lhs.created != rhs.created { return lhs.created > rhs.created }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
     }
