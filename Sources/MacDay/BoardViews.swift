@@ -81,32 +81,34 @@ struct RootView: View {
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
             ToolbarItem(placement: .navigation) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 13, weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .help("Show or hide the sidebar (⌃⌘S)")
+            }
+            // Kept out of the navigation item: anything sharing that item gets
+            // drawn inside the button's capsule, which nested a badge in a pill.
+            ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
-                    } label: {
-                        Image(systemName: "sidebar.left")
-                            .font(.system(size: 13, weight: .medium))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Show or hide the sidebar (⌃⌘S)")
-
-                    // App name gets its own badge so it reads as chrome, while
-                    // the collection name sits outside it as content.
                     Text("MacDay")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(0.3)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.primary.opacity(0.10))
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.primary.opacity(0.07))
                         )
                         .lineLimit(1)
-                        .help("MacDay")
+                        .help("App name")
 
                     Text(store.title(for: store.selection))
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                 }
             }
