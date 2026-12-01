@@ -68,6 +68,9 @@ struct RootView: View {
 
     private var main: some View {
         VStack(spacing: 0) {
+            if !AppInstaller.isInstalled {
+                InstallBanner()
+            }
             if store.calendarAccess == .denied {
                 calendarBanner
             }

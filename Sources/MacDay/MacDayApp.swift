@@ -5,6 +5,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+
+        // The login agent stores an absolute path, so it goes stale the moment
+        // the app is moved into /Applications. Rewrite it on every launch.
+        if LoginItem.isEnabled { try? LoginItem.set(true) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -59,6 +63,10 @@ struct MacDayApp: App {
                     .keyboardShortcut("w", modifiers: [.command, .shift])
                     .disabled(store.inspectedTaskID == nil)
             }
+        }
+
+        Settings {
+            PreferencesView()
         }
     }
 }

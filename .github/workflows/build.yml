@@ -43,11 +43,24 @@ jobs:
           ditto -c -k --keepParent "$APP" MacDay.zip
           ls -lh MacDay.zip
 
+      - name: Assemble MacDay.dmg
+        run: |
+          set -euo pipefail
+          STAGE="build/dmg"
+          rm -rf "$STAGE"; mkdir -p "$STAGE"
+          cp -R build/MacDay.app "$STAGE/"
+          # drag-and-drop target: open the dmg, drop the app on Applications
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "MacDay" -srcfolder "$STAGE" -ov -format UDZO MacDay.dmg
+          ls -lh MacDay.dmg
+
       - name: Upload app bundle
         uses: actions/upload-artifact@v4
         with:
           name: MacDay-${{ github.sha }}
-          path: MacDay.zip
+          path: |
+            MacDay.zip
+            MacDay.dmg
           if-no-files-found: error
           retention-days: 30
 
@@ -55,5 +68,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: MacDay.zip
+          files: |
+            MacDay.zip
+            MacDay.dmg
           generate_release_notes: true
