@@ -74,7 +74,6 @@ struct RootView: View {
             if store.calendarAccess == .denied {
                 calendarBanner
             }
-            pageHeader
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -82,12 +81,26 @@ struct RootView: View {
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
-                } label: {
-                    Label("Sidebar", systemImage: "sidebar.left")
+                HStack(spacing: 10) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
+                    } label: {
+                        Label("Sidebar", systemImage: "sidebar.left")
+                    }
+                    .help("Show or hide the sidebar (⌃⌘S)")
+
+                    Text(store.title(for: store.selection))
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+
+                    if let subtitle = pageSubtitle {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
-                .help("Show or hide the sidebar (⌃⌘S)")
             }
             ToolbarItemGroup(placement: .automatic) {
                 HStack(spacing: 6) {
@@ -100,26 +113,6 @@ struct RootView: View {
                 }
             }
         }
-    }
-
-    /// The collection name, promoted out of the titlebar so it is unmissable.
-    private var pageHeader: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(store.title(for: store.selection))
-                .font(.system(size: 22, weight: .bold))
-                .lineLimit(1)
-                .layoutPriority(1)
-            if let subtitle = pageSubtitle {
-                Text(subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 8)
     }
 
     private var pageSubtitle: String? {
