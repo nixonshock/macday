@@ -1002,9 +1002,18 @@ extension PlannerStore {
         eventStore.calendars(for: .event).filter { $0.allowsContentModifications }
     }
 
+    /// The live EventKit object behind an identifier.
+    ///
+    /// `event(withIdentifier:)` can miss a recurring occurrence, so fall back to
+    /// the calendar item before declaring the event gone.
+    private func liveEvent(_ id: String) -> EKEvent? {
+        if let event = eventStore.event(withIdentifier: id) { return event }
+        return eventStore.calendarItem(withIdentifier: id) as? EKEvent
+    }
+
     /// Open the editor for a card the calendar just rendered.
     func beginEditing(_ card: EventCard) {
-        guard let event = eventStore.event(withIdentifier: card.eventID) else {
+        guard let event = liveEvent(card.eventID) else {
             errorMessage = "That event no longer exists."
             return
         }
@@ -1013,7 +1022,7 @@ extension PlannerStore {
 
     func saveEditingEvent() {
         guard let draft = eventDraft else { return }
-        guard let event = eventStore.event(withIdentifier: draft.eventID) else {
+        guard let event = liveEvent(draft.eventID) else {
             errorMessage = "That event no longer exists."
             eventDraft = nil
             return
@@ -1028,10 +1037,24 @@ extension PlannerStore {
         event.endDate = max(draft.end, draft.start.addingTimeInterval(60))
         event.location = draft.location.isEmpty ? nil : draft.location
         event.notes = draft.notes.isEmpty ? nil : draft.notes
+        let wantedTitle = event.title
+        let wantedStart = event.startDate
         do {
             try eventStore.save(event, span: .thisEvent, commit: true)
             eventDraft = nil
             reload()
+
+            // Prove the write landed instead of assuming it: EventKit answers
+            // "successfully" for calendars that silently refuse the change.
+            if let check = liveEvent(draft.eventID) {
+                if check.title != wantedTitle
+                    || abs(check.startDate.timeIntervalSince(wantedStart)) > 1 {
+                    errorMessage = "EventKit accepted the edit but the event didn’t change. "
+                        + "That calendar is probably read-only (subscribed or shared without write access)."
+                }
+            } else {
+                errorMessage = "Saved, but the event could not be read back — check it in Calendar."
+            }
         } catch {
             errorMessage = "Couldn’t save the event: \(error.localizedDescription)"
         }
@@ -1039,7 +1062,7 @@ extension PlannerStore {
 
     func deleteEditingEvent() {
         guard let draft = eventDraft,
-              let event = eventStore.event(withIdentifier: draft.eventID) else {
+              let event = liveEvent(draft.eventID) else {
             eventDraft = nil
             return
         }

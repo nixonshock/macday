@@ -173,8 +173,11 @@ struct EventEditorView: View {
                 .foregroundStyle(.red)
             }
             Spacer()
-            Button("Cancel") { dismiss() }
-                .keyboardShortcut(.cancelAction)
+            Button("Cancel") {
+                store.closeEventEditor()
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
             Button("Save") {
                 store.saveEditingEvent()
                 dismiss()
