@@ -96,15 +96,6 @@ struct RootView: View {
                                help: "Only show tasks flagged as important")
                 }
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    store.jumpToToday()
-                } label: {
-                    Label("Today", systemImage: "sun.max")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help("Jump back to today and refresh")
-            }
         }
     }
 
