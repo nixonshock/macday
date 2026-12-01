@@ -77,8 +77,7 @@ struct RootView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("MacDay")
-        .navigationSubtitle(navigationSubtitle)
+        .navigationTitle("")
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -88,6 +87,20 @@ struct RootView: View {
                     Label("Sidebar", systemImage: "sidebar.left")
                 }
                 .help("Show or hide the sidebar (⌃⌘S)")
+            }
+            ToolbarItem(placement: .navigation) {
+                // App name bold, collection beside it — a separate toolbar item
+                // so macOS doesn't swallow the text into the sidebar button.
+                HStack(spacing: 8) {
+                    Text("MacDay")
+                        .font(.system(size: 15, weight: .bold))
+                        .lineLimit(1)
+                    Text(store.title(for: store.selection))
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .help("MacDay — \(store.title(for: store.selection))")
             }
             ToolbarItemGroup(placement: .automatic) {
                 HStack(spacing: 6) {
@@ -100,13 +113,6 @@ struct RootView: View {
                 }
             }
         }
-    }
-
-    /// "MacDay" is the window title; this is what sits beside it, module first.
-    private var navigationSubtitle: String {
-        let name = store.title(for: store.selection)
-        guard let detail = pageSubtitle else { return name }
-        return name + "  ·  " + detail
     }
 
     private var pageSubtitle: String? {
