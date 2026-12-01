@@ -81,26 +81,34 @@ struct RootView: View {
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
-                } label: {
-                    Label("Sidebar", systemImage: "sidebar.left")
-                }
-                .help("Show or hide the sidebar (⌃⌘S)")
-            }
-            ToolbarItem(placement: .navigation) {
-                // App name bold, collection beside it — a separate toolbar item
-                // so macOS doesn't swallow the text into the sidebar button.
                 HStack(spacing: 8) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Show or hide the sidebar (⌃⌘S)")
+
+                    // App name gets its own badge so it reads as chrome, while
+                    // the collection name sits outside it as content.
                     Text("MacDay")
-                        .font(.system(size: 15, weight: .bold))
-                        .lineLimit(1)
-                    Text(store.title(for: store.selection))
-                        .font(.system(size: 15))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(Color.primary.opacity(0.10))
+                        )
+                        .lineLimit(1)
+                        .help("MacDay")
+
+                    Text(store.title(for: store.selection))
+                        .font(.system(size: 15, weight: .medium))
                         .lineLimit(1)
                 }
-                .help("MacDay — \(store.title(for: store.selection))")
             }
             ToolbarItemGroup(placement: .automatic) {
                 HStack(spacing: 6) {
