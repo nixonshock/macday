@@ -87,15 +87,14 @@ struct RootView: View {
                 .help("Show or hide the sidebar (⌃⌘S)")
             }
             ToolbarItemGroup(placement: .automatic) {
-                Toggle("Reminders", isOn: $store.showReminders)
-                    .toggleStyle(.checkbox)
-                    .help("Show or hide reminders on the board")
-                Toggle("Calendars", isOn: $store.showCalendars)
-                    .toggleStyle(.checkbox)
-                    .help("Show or hide calendar events")
-                Toggle("Flagged", isOn: $store.flaggedOnly)
-                    .toggleStyle(.checkbox)
-                    .help("Only show tasks flagged as important")
+                HStack(spacing: 6) {
+                    FilterChip(title: "Reminders", tint: .blue, isOn: $store.showReminders,
+                               help: "Show or hide reminders on the board")
+                    FilterChip(title: "Calendars", tint: .red, isOn: $store.showCalendars,
+                               help: "Show or hide calendar events")
+                    FilterChip(title: "Flagged", tint: .orange, isOn: $store.flaggedOnly,
+                               help: "Only show tasks flagged as important")
+                }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -667,5 +666,45 @@ struct KeyboardMonitor: ViewModifier {
 
             return event
         }
+    }
+}
+
+// MARK: - Toolbar chips
+
+/// A toolbar toggle drawn as a capsule instead of a system checkbox: the empty
+/// checkbox renders as a dark hole on a dark toolbar, and its label greys out in
+/// a way that reads as disabled rather than "off".
+struct FilterChip: View {
+    let title: String
+    let tint: Color
+    @Binding var isOn: Bool
+    var help: String = ""
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isOn ? tint : Color.secondary.opacity(0.7))
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(isOn ? Color.primary : Color.secondary)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isOn ? tint.opacity(0.15) : Color.primary.opacity(0.05))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(isOn ? tint.opacity(0.35) : Color.primary.opacity(0.09))
+            )
+            .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
