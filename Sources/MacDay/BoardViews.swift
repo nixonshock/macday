@@ -302,11 +302,12 @@ struct ColumnView: View {
 
     private var addField: some View {
         HStack(spacing: 10) {
-            Image(systemName: "circle")
-                .font(.system(size: 18))
+            Image(systemName: "plus.circle")
+                .font(.system(size: 16))
                 .foregroundStyle(.tertiary)
-            TextField("New task", text: $ui.newTitle)
+            TextField("Add task", text: $ui.newTitle)
                 .textFieldStyle(.plain)
+                .font(.system(size: 13))
                 .focused($fieldFocused)
                 .onSubmit {
                     store.addTask(title: ui.newTitle, to: column)
@@ -318,12 +319,13 @@ struct ColumnView: View {
                     fieldFocused = false
                 }
         }
-        .padding(12)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color(nsColor: .textBackgroundColor))
         )
-
     }
 
     private func startAdding() {
