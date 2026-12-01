@@ -119,6 +119,9 @@ struct RootView: View {
                 }
             }
         }
+        // No window-toolbar material: on macOS 26 every toolbar item is drawn
+        // inside a glass capsule, which turned the flat title into one big pill.
+        .toolbarBackground(.hidden, for: .windowToolbar)
     }
 
     private var pageSubtitle: String? {
