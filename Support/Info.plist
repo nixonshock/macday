@@ -9,8 +9,8 @@
     <key>CFBundleDisplayName</key><string>MacDay</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.1.9</string>
-    <key>CFBundleVersion</key><string>34</string>
+    <key>CFBundleShortVersionString</key><string>1.2.0</string>
+    <key>CFBundleVersion</key><string>35</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
@@ -18,7 +18,7 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSRemindersUsageDescription</key><string>MacDay shows your reminders on the board and updates their due dates when you move them.</string>
     <key>NSRemindersFullAccessUsageDescription</key><string>MacDay shows your reminders on the board and updates their due dates when you move them.</string>
-    <key>NSCalendarsUsageDescription</key><string>MacDay shows today's and tomorrow's calendar events so you can plan around them.</string>
-    <key>NSCalendarsFullAccessUsageDescription</key><string>MacDay shows today's and tomorrow's calendar events so you can plan around them.</string>
+    <key>NSCalendarsUsageDescription</key><string>MacDay shows your calendar on the board and in the calendar view, and lets you edit appointments there.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>MacDay shows your calendar on the board and in the calendar view, and lets you edit appointments there.</string>
 </dict>
 </plist>

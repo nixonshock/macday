@@ -122,6 +122,10 @@ struct RootView: View {
         // No window-toolbar material: on macOS 26 every toolbar item is drawn
         // inside a glass capsule, which turned the flat title into one big pill.
         .toolbarBackground(.hidden, for: .windowToolbar)
+        .sheet(item: $store.eventDraft) { draft in
+            EventEditorView(draft: draft)
+                .environmentObject(store)
+        }
     }
 
     private var pageSubtitle: String? {
@@ -571,6 +575,7 @@ struct TaskCardView: View {
 
 struct EventCardView: View {
     let event: EventCard
+    @EnvironmentObject var store: PlannerStore
     /// Upcoming shows the day an appointment is on; today/tomorrow do not need it.
     var showsDate: Bool = false
 
@@ -598,7 +603,16 @@ struct EventCardView: View {
                 .frame(width: 3)
                 .padding(.vertical, 10)
         }
-        .help("Calendar event (read-only)")
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { store.beginEditing(event) }
+        .contextMenu {
+            if event.isEditable {
+                Button("Edit event…") { store.beginEditing(event) }
+            } else {
+                Text("Read-only calendar")
+            }
+        }
+        .help(event.isEditable ? "Double-click to edit this event" : "Read-only calendar event")
     }
 
     private var timeText: String {

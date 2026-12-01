@@ -269,14 +269,23 @@ struct TaskCard: Identifiable, Equatable {
 
 struct EventCard: Identifiable, Equatable {
     let id: String
+    /// `EKEvent.eventIdentifier` — used to re-fetch the live event for editing.
+    let eventID: String
     let title: String
     let start: Date
     let end: Date
     let isAllDay: Bool
     let color: Color
+    let calendarID: String
+    /// Calendar events are only writable when their calendar allows edits
+    /// (subscribed and birthday calendars do not).
+    let isEditable: Bool
 
     init(event: EKEvent) {
         id = (event.eventIdentifier ?? UUID().uuidString) + "@\(event.startDate.timeIntervalSince1970)"
+        eventID = event.eventIdentifier ?? ""
+        calendarID = event.calendar?.calendarIdentifier ?? ""
+        isEditable = event.calendar?.allowsContentModifications ?? false
         title = (event.title ?? "").isEmpty ? "Busy" : (event.title ?? "")
         start = event.startDate
         end = event.endDate

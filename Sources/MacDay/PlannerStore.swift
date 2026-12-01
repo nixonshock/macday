@@ -45,6 +45,8 @@ final class PlannerStore: ObservableObject {
     @Published private(set) var appleTagsUnavailable: String?
     /// Task shown in the inspector panel (nil = panel closed).
     @Published var inspectedTaskID: String?
+    /// Non-nil while an appointment is being edited; drives the editor sheet.
+    @Published var eventDraft: EventDraft?
 
     /// Section visibility — both default to on.
     @Published var showReminders = true {
@@ -987,5 +989,70 @@ final class PlannerStore: ObservableObject {
             errorMessage = "Couldn't delete: \(error.localizedDescription)"
         }
         reload()
+    }
+}
+
+
+// MARK: - Editing calendar appointments
+
+extension PlannerStore {
+    /// Only calendars that accept writes — subscribed and birthday feeds would
+    /// otherwise appear in the picker and fail on save.
+    var writableEventCalendars: [EKCalendar] {
+        eventStore.calendars(for: .event).filter { $0.allowsContentModifications }
+    }
+
+    /// Open the editor for a card the calendar just rendered.
+    func beginEditing(_ card: EventCard) {
+        guard let event = eventStore.event(withIdentifier: card.eventID) else {
+            errorMessage = "That event no longer exists."
+            return
+        }
+        eventDraft = EventDraft(event: event)
+    }
+
+    func saveEditingEvent() {
+        guard let draft = eventDraft else { return }
+        guard let event = eventStore.event(withIdentifier: draft.eventID) else {
+            errorMessage = "That event no longer exists."
+            eventDraft = nil
+            return
+        }
+        if let calendar = eventStore.calendar(withIdentifier: draft.calendarID),
+           calendar.allowsContentModifications {
+            event.calendar = calendar
+        }
+        event.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        event.isAllDay = draft.isAllDay
+        event.startDate = draft.start
+        event.endDate = max(draft.end, draft.start.addingTimeInterval(60))
+        event.location = draft.location.isEmpty ? nil : draft.location
+        event.notes = draft.notes.isEmpty ? nil : draft.notes
+        do {
+            try eventStore.save(event, span: .thisEvent, commit: true)
+            eventDraft = nil
+            reload()
+        } catch {
+            errorMessage = "Couldn’t save the event: \(error.localizedDescription)"
+        }
+    }
+
+    func deleteEditingEvent() {
+        guard let draft = eventDraft,
+              let event = eventStore.event(withIdentifier: draft.eventID) else {
+            eventDraft = nil
+            return
+        }
+        do {
+            try eventStore.remove(event, span: .thisEvent, commit: true)
+            eventDraft = nil
+            reload()
+        } catch {
+            errorMessage = "Couldn’t delete the event: \(error.localizedDescription)"
+        }
+    }
+
+    func closeEventEditor() {
+        eventDraft = nil
     }
 }

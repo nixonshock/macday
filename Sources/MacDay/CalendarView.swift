@@ -463,6 +463,13 @@ struct CalendarView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(allDay) { event in
                         stripChip(event.title, color: event.color, icon: nil)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) { store.beginEditing(event) }
+                            .contextMenu {
+                                if event.isEditable {
+                                    Button("Edit event…") { store.beginEditing(event) }
+                                }
+                            }
                     }
                     ForEach(untimed) { task in
                         stripChip(task.title, color: task.listColor, icon: "checklist")
@@ -571,8 +578,18 @@ struct CalendarView: View {
                 .fill(event.color.opacity(0.88))
         )
         .padding(.horizontal, 2)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { store.beginEditing(event) }
+        .contextMenu {
+            if event.isEditable {
+                Button("Edit event…") { store.beginEditing(event) }
+            } else {
+                Text("Read-only calendar")
+            }
+        }
         .help(event.title + " · " + event.start.formatted(date: .omitted, time: .shortened)
-              + " – " + event.end.formatted(date: .omitted, time: .shortened))
+              + " – " + event.end.formatted(date: .omitted, time: .shortened)
+              + (event.isEditable ? " · double-click to edit" : ""))
     }
 
     private func minutesFromGridStart(_ date: Date, on day: Date) -> CGFloat {
