@@ -615,7 +615,8 @@ struct EventCardView: View {
 
 // MARK: - Keyboard shortcuts
 
-/// Escape closes the Details panel; the arrow keys page the calendar.
+/// Escape closes the Details panel, the arrow keys page the calendar, and
+/// D / W / M / A switch the calendar timeframe.
 ///
 /// SwiftUI's `.onExitCommand` only fires when something inside the view holds
 /// focus, which is not the case straight after clicking a card — so the keys are
@@ -660,6 +661,15 @@ struct KeyboardMonitor: ViewModifier {
                event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
                 if leftArrow { store.shiftPeriod(-1); return nil }
                 if rightArrow { store.shiftPeriod(1); return nil }
+
+                // Single letters switch timeframe: D / W / M / A.
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "d": store.selectScale(.day); return nil
+                case "w": store.selectScale(.week); return nil
+                case "m": store.selectScale(.month); return nil
+                case "a": store.selectScale(.agenda); return nil
+                default: break
+                }
             }
 
             return event

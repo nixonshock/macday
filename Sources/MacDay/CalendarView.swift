@@ -15,6 +15,17 @@ enum CalendarScale: String, CaseIterable, Identifiable {
         case .agenda: return "Agenda"
         }
     }
+
+    /// Single-key shortcut shown in the timeframe menu and handled by the
+    /// keyboard monitor.
+    var shortcutKey: String {
+        switch self {
+        case .month: return "M"
+        case .week: return "W"
+        case .day: return "D"
+        case .agenda: return "A"
+        }
+    }
 }
 
 /// Month grid, week time grid, single-day time grid, and agenda — one header,
@@ -86,7 +97,7 @@ struct CalendarView: View {
             Menu {
                 Picker("Timeframe", selection: scaleBinding) {
                     ForEach(CalendarScale.allCases) { scale in
-                        Text(scale.title).tag(scale)
+                        Text("\(scale.title)  (\(scale.shortcutKey))").tag(scale)
                     }
                 }
                 .pickerStyle(.inline)
@@ -100,7 +111,7 @@ struct CalendarView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("Month, week, day or agenda")
+            .help("Timeframe — press D / W / M / A")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
