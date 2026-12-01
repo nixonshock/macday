@@ -80,9 +80,9 @@ struct RootView: View {
         .navigationTitle("")
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
-            // Variant A: icon, app name, chevron, view name — plain text only.
-            // No background anywhere: macOS draws its own capsule around
-            // toolbar items, and any fill of ours becomes a pill inside it.
+            // Variant A: icon, app name, chevron, view name — plain text, no fills.
+            // macOS draws its own container around toolbar items, so any
+            // background of ours would read as a pill inside a pill.
             ToolbarItem(placement: .navigation) {
                 HStack(spacing: 6) {
                     Button {
@@ -92,14 +92,14 @@ struct RootView: View {
                             .font(.system(size: 13, weight: .medium))
                     }
                     .buttonStyle(.plain)
-                    .help("Show or hide the sidebar (⌃⌘S)")
+                    .help("Show or hide the sidebar (\u{2303}\u{2318}S)")
 
                     Text("MacDay")
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
 
                     Text("\u{203A}")
-                        .font(.system(size: 11, weight: .regular))
+                        .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 1)
 
@@ -108,6 +108,558 @@ struct RootView: View {
                         .lineLimit(1)
                 }
             }
+            ToolbarItemGroup(placement: .automatic) {
+                HStack(spacing: 6) {
+                    FilterChip(title: "Reminders", tint: .blue, isOn: $store.showReminders,
+                               help: "Show or hide reminders on the board")
+                    FilterChip(title: "Calendars", tint: .red, isOn: $store.showCalendars,
+                               help: "Show or hide calendar events")
+                    FilterChip(title: "Flagged", tint: .orange, isOn: $store.flaggedOnly,
+                               help: "Only show tasks flagged as important")
+                }
+            }
+        }
+    }
+
+    private var pageSubtitle: String? {
+        switch store.selection {
+        case .myDay:
+            return store.bounds.startToday.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        case .allTasks, .list, .tag:
+            let count = store.filtered(store.scoped(store.allTaskCards)).count
+            return count == 1 ? "1 task" : "\(count) tasks"
+        case .next5Days, .calendar:
+            return nil
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch store.selection {
+        case .myDay:
+            MyDayView()
+        case .next5Days:
+            Next5DaysView()
+        case .allTasks, .list, .tag:
+            // Any.do's board is the default for every task collection; the
+            // sidebar's list/tag scope narrows the same four columns.
+            BoardView()
+        case .calendar:
+            CalendarView()
+        }
+    }
+
+    private var calendarBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "calendar.badge.exclamationmark")
+            Text("Calendar access is off, so events are hidden.")
+            Spacer()
+            Button("Turn On…") { store.openPrivacySettings(for: .event) }
+                .buttonStyle(.link)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+
+}
+
+struct AccessNeededView: View {
+    @EnvironmentObject var store: PlannerStore
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checklist")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(.secondary)
+            Text("MacDay needs access to Reminders")
+                .font(.title2.weight(.semibold))
+            Text("Your tasks live in Apple Reminders. Turn on Full Access for MacDay in System Settings → Privacy & Security → Reminders, then come back.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: 420)
+            HStack {
+                Button("Open System Settings") { store.openPrivacySettings(for: .reminder) }
+                    .buttonStyle(.borderedProminent)
+                Button("Try Again") { store.refreshAccess() }
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Board
+
+struct BoardView: View {
+    @EnvironmentObject var store: PlannerStore
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            ForEach(Column.allCases) { column in
+                ColumnView(column: column)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+// MARK: - Column
+
+struct ColumnView: View {
+    let column: Column
+    @EnvironmentObject var store: PlannerStore
+
+    @StateObject private var ui = ColumnUIState()
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        let tasks = store.visibleTasks(in: column)
+        let events = store.visibleEvents(in: column)
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(column.title)
+                    .font(.system(size: 26, weight: .semibold))
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                if !tasks.isEmpty {
+                    Text("\(tasks.count)")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 20)
+            .padding(.bottom, 14)
+
+            ScrollView {
+                VStack(spacing: 10) {
+                    ForEach(events) { event in
+                        EventCardView(event: event, showsDate: column == .upcoming)
+                    }
+                    ForEach(tasks) { task in
+                        TaskCardView(task: task, column: column)
+                            .transition(.asymmetric(insertion: .opacity,
+                                                    removal: .opacity.combined(with: .scale(scale: 0.95))))
+                    }
+                    if tasks.isEmpty && events.isEmpty {
+                        Text(emptyMessage)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 18)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+            }
+
+            // Always-on quick add, so a task is one click away in any column.
+            if store.showReminders {
+                addField
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(column.background)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(column.accent.opacity(ui.isTargeted ? 0.9 : 0), lineWidth: 2)
+        )
+        .animation(.easeOut(duration: 0.12), value: ui.isTargeted)
+        .animation(.easeInOut(duration: 0.2), value: tasks.map(\.id))
+        .dropDestination(for: String.self) { ids, _ in
+            for id in ids { store.move(id, to: column) }
+            return !ids.isEmpty
+        } isTargeted: { targeted in
+            ui.isTargeted = targeted
+        }
+        .onChange(of: store.focusColumn) { target in
+            guard target == column else { return }
+            store.focusColumn = nil
+            startAdding()
+        }
+    }
+
+    private var emptyMessage: String {
+        if !store.showReminders && !store.showCalendars {
+            return "Reminders and calendars are both hidden."
+        }
+        if !store.searchText.isEmpty {
+            return "No matches."
+        }
+        return column.emptyText
+    }
+
+    private var addField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "plus.circle")
+                .font(.system(size: 16))
+                .foregroundStyle(.tertiary)
+            TextField("Add task", text: $ui.newTitle)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($fieldFocused)
+                .onSubmit {
+                    store.addTask(title: ui.newTitle, to: column)
+                    ui.newTitle = ""
+                    fieldFocused = true
+                }
+                .onExitCommand {
+                    ui.newTitle = ""
+                    fieldFocused = false
+                }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+    }
+
+    private func startAdding() {
+        ui.isAdding = true
+        DispatchQueue.main.async { fieldFocused = true }
+    }
+
+}
+
+// MARK: - Cards
+
+private struct CardBackground: ViewModifier {
+    var hovering: Bool = false
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(nsColor: .textBackgroundColor))
+                    .shadow(color: .black.opacity(hovering ? 0.10 : 0.04), radius: hovering ? 6 : 2, y: 1)
+            )
+    }
+}
+
+struct TaskCardView: View {
+    let task: TaskCard
+    let column: Column
+    /// List-style views show the date on today/tomorrow cards too.
+    var showsDate: Bool = false
+    @EnvironmentObject var store: PlannerStore
+
+    @StateObject private var ui = CardUIState()
+    @FocusState private var renameFocused: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button(action: complete) {
+                Image(systemName: ui.checked ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(ui.checked ? Color.green : Color.secondary)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Mark as done")
+
+            VStack(alignment: .leading, spacing: 5) {
+                if ui.renaming {
+                    TextField("Title", text: $ui.draft)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 15))
+                        .focused($renameFocused)
+                        .onSubmit(commitRename)
+                        .onExitCommand { ui.renaming = false }
+                        .onChange(of: renameFocused) { focused in
+                            if !focused && ui.renaming { commitRename() }
+                        }
+                } else {
+                    Text(task.title)
+                        .font(.system(size: 15))
+                        .strikethrough(ui.checked)
+                        .foregroundStyle(ui.checked ? Color.secondary : Color.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Rectangle())
+                        .onTapGesture { startRename() }
+                        .help("Click to rename")
+                }
+                if let meta = metaText {
+                    Label(meta, systemImage: metaIcon)
+                        .font(.caption)
+                        .foregroundStyle(store.isOverdue(task) ? Color.red : Color.secondary)
+                }
+                if !tags.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(tags, id: \.self) { tag in
+                            Button {
+                                store.searchText = ""
+                                store.select(.tag(tag))
+                            } label: {
+                                Text("#\(tag)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Filter by #\(tag)")
+                        }
+                    }
+                    .padding(.top, 1)
+                }
+            }
+            Spacer(minLength: 0)
+
+            HStack(spacing: 8) {
+                Button {
+                    store.setFlagged(task.id, !task.flagged)
+                } label: {
+                    Image(systemName: task.flagged ? "flag.fill" : "flag")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(task.flagged ? Color.orange
+                                         : Color.secondary.opacity(ui.hovering ? 0.9 : 0))
+                }
+                .buttonStyle(.plain)
+                .help(task.flagged ? "Remove flag" : "Flag this task")
+
+                Circle()
+                    .fill(task.listColor)
+                    .frame(width: 7, height: 7)
+                    .help(task.listName)
+            }
+            .padding(.top, 4)
+        }
+        .modifier(CardBackground(hovering: ui.hovering))
+        .overlay(alignment: .leading) {
+            if task.priority != .none {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(task.priority.color)
+                    .frame(width: 3)
+                    .padding(.vertical, 9)
+                    .help("\(task.priority.title) priority")
+            }
+        }
+        .onHover { ui.hovering = $0 }
+        .onTapGesture(count: 2) { store.openInspector(task.id) }
+        .draggable(task.id) {
+            Text(task.title)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+        }
+        .contextMenu {
+            Button("Rename") { startRename() }
+            Button("Details…") { store.openInspector(task.id) }
+            Menu("Tags") {
+                if store.tagPool.isEmpty {
+                    Button("No tags yet — add one in Details") { store.openInspector(task.id) }
+                } else {
+                    ForEach(store.tagPool, id: \.self) { tag in
+                        Button {
+                            store.toggleTag(task.id, tag)
+                        } label: {
+                            if task.tags.contains(tag) {
+                                Label("#\(tag)", systemImage: "checkmark")
+                            } else {
+                                Text("#\(tag)")
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("New Tag…") { store.openInspector(task.id) }
+                }
+            }
+            Menu("Priority") {
+                ForEach(TaskPriority.allCases) { level in
+                    Button {
+                        store.setPriority(task.id, level)
+                    } label: {
+                        if task.priority == level {
+                            Label(level.title, systemImage: "checkmark")
+                        } else {
+                            Text(level.title)
+                        }
+                    }
+                }
+            }
+            Button(task.flagged ? "Remove Flag" : "Flag") {
+                store.setFlagged(task.id, !task.flagged)
+            }
+            Menu("Move to") {
+                ForEach(Column.allCases) { target in
+                    Button(target.title) { store.move(task.id, to: target) }
+                        .disabled(target == column)
+                }
+            }
+            if store.lists.count > 1 {
+                Menu("Move to List") {
+                    ForEach(store.lists) { list in
+                        Button(list.title) { store.moveToList(task.id, listID: list.id) }
+                            .disabled(list.title == task.listName)
+                    }
+                }
+            }
+            Divider()
+            Button("Mark as Done") { complete() }
+            Button("Delete", role: .destructive) { store.delete(task.id) }
+        }
+    }
+
+    private var tags: [String] {
+        store.tags(for: task)
+    }
+
+    private var metaText: String? {
+        guard let due = task.due else { return nil }
+        if store.isOverdue(task) {
+            return "Overdue · " + due.formatted(.dateTime.month(.abbreviated).day())
+        }
+        switch column {
+        case .today, .tomorrow:
+            let day: String? = showsDate
+                ? due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                : nil
+            if task.hasTime {
+                let time = due.formatted(date: .omitted, time: .shortened)
+                return day.map { "\($0), \(time)" } ?? time
+            }
+            return day
+        case .upcoming:
+            let day = due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            return task.hasTime ? "\(day), \(due.formatted(date: .omitted, time: .shortened))" : day
+        case .someday:
+            return nil
+        }
+    }
+
+    private var metaIcon: String {
+        store.isOverdue(task) ? "exclamationmark.circle" : (task.hasTime ? "clock" : "calendar")
+    }
+
+    private func complete() {
+        guard !ui.checked else { return }
+        withAnimation(.easeOut(duration: 0.15)) { ui.checked = true }
+        let id = task.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            store.complete(id)
+        }
+    }
+
+    private func startRename() {
+        ui.draft = task.title
+        ui.renaming = true
+        DispatchQueue.main.async { renameFocused = true }
+    }
+
+    private func commitRename() {
+        ui.renaming = false
+        store.rename(task.id, to: ui.draft)
+    }
+}
+
+struct EventCardView: View {
+    let event: EventCard
+    /// Upcoming shows the day an appointment is on; today/tomorrow do not need it.
+    var showsDate: Bool = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Circle()
+                .fill(event.color)
+                .frame(width: 9, height: 9)
+                .padding(.top, 5)
+                .padding(.horizontal, 4.5)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.title)
+                    .font(.system(size: 15))
+                    .fixedSize(horizontal: false, vertical: true)
+                Label(timeText, systemImage: "calendar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .modifier(CardBackground())
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(event.color.opacity(0.8))
+                .frame(width: 3)
+                .padding(.vertical, 10)
+        }
+        .help("Calendar event (read-only)")
+    }
+
+    private var timeText: String {
+        let day = event.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        if event.isAllDay {
+            return showsDate ? day + " · All day" : "All day"
+        }
+        let start = event.start.formatted(date: .omitted, time: .shortened)
+        let end = event.end.formatted(date: .omitted, time: .shortened)
+        let range = "\(start) – \(end)"
+        return showsDate ? day + " · " + range : range
+    }
+}
+
+// MARK: - Keyboard shortcuts
+
+/// Escape closes the Details panel; the arrow keys page the calendar.
+///
+/// SwiftUI's `.onExitCommand` only fires when something inside the view holds
+/// focus, which is not the case straight after clicking a card — so the keys are
+/// read at the AppKit level, and typing always wins.
+struct KeyboardMonitor: ViewModifier {
+    @EnvironmentObject var store: PlannerStore
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { install() }
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+            }
+    }
+
+    private func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let escape = event.keyCode == 53
+            let leftArrow = event.keyCode == 123
+            let rightArrow = event.keyCode == 124
+
+            if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView {
+                // Never steal a keystroke from a field being edited, except
+                // Escape, which commits the edit and closes Details.
+                if escape, store.inspectedTaskID != nil {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    store.closeInspector()
+                    return nil
+                }
+                return event
+            }
+
+            if escape, store.inspectedTaskID != nil {
+                store.closeInspector()
+                return nil
+            }
+
+            if store.selection == .calendar,
+               event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                if leftArrow { store.shiftPeriod(-1); return nil }
+                if rightArrow { store.shiftPeriod(1); return nil }
+            }
+
+            return event
         }
     }
 }
