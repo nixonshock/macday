@@ -89,16 +89,21 @@ struct RootView: View {
                     }
                     .help("Show or hide the sidebar (⌃⌘S)")
 
-                    Text(store.title(for: store.selection))
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(1)
-                        .layoutPriority(1)
-
-                    if let subtitle = pageSubtitle {
-                        Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(store.title(for: store.selection))
+                            .font(.system(size: 15, weight: .semibold))
                             .lineLimit(1)
+                            .layoutPriority(1)
+
+                        if let subtitle = pageSubtitle {
+                            Text("·")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.tertiary)
+                            Text(subtitle)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
             }
