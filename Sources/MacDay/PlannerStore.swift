@@ -1038,7 +1038,7 @@ extension PlannerStore {
         event.location = draft.location.isEmpty ? nil : draft.location
         event.notes = draft.notes.isEmpty ? nil : draft.notes
         let wantedTitle = event.title
-        let wantedStart = event.startDate
+        let wantedStart = event.startDate ?? .distantPast
         do {
             try eventStore.save(event, span: .thisEvent, commit: true)
             eventDraft = nil
@@ -1047,8 +1047,9 @@ extension PlannerStore {
             // Prove the write landed instead of assuming it: EventKit answers
             // "successfully" for calendars that silently refuse the change.
             if let check = liveEvent(draft.eventID) {
+                let checkStart = check.startDate ?? .distantPast
                 if check.title != wantedTitle
-                    || abs(check.startDate.timeIntervalSince(wantedStart)) > 1 {
+                    || abs(checkStart.timeIntervalSince(wantedStart)) > 1 {
                     errorMessage = "EventKit accepted the edit but the event didn’t change. "
                         + "That calendar is probably read-only (subscribed or shared without write access)."
                 }
