@@ -15,10 +15,10 @@ struct InlineAddTask: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: "plus.circle")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 16))
+                .foregroundStyle(.tertiary)
             TextField(placeholder, text: $ui.text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -35,15 +35,12 @@ struct InlineAddTask: View {
                     focused = false
                 }
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color(nsColor: .textBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08))
         )
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
@@ -140,10 +137,6 @@ struct TaskSectionsView: View {
                 }
             }
 
-            if let add = section.add {
-                InlineAddTask(placeholder: "Add task", commit: add)
-            }
-
             ForEach(section.cards) { card in
                 TaskCardView(task: card, column: store.column(for: card), showsDate: showsDate)
             }
@@ -153,6 +146,10 @@ struct TaskSectionsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
+            }
+
+            if let add = section.add {
+                InlineAddTask(placeholder: "Add task", commit: add)
             }
         }
     }
