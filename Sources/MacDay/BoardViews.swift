@@ -78,34 +78,16 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle("MacDay")
+        .navigationSubtitle(navigationSubtitle)
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                HStack(spacing: 10) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
-                    } label: {
-                        Label("Sidebar", systemImage: "sidebar.left")
-                    }
-                    .help("Show or hide the sidebar (⌃⌘S)")
-
-                    HStack(spacing: 6) {
-                        Text(store.title(for: store.selection))
-                            .font(.system(size: 15, weight: .semibold))
-                            .lineLimit(1)
-                            .layoutPriority(1)
-
-                        if let subtitle = pageSubtitle {
-                            Text("·")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.tertiary)
-                            Text(subtitle)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
+                Button {
+                    withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
+                } label: {
+                    Label("Sidebar", systemImage: "sidebar.left")
                 }
+                .help("Show or hide the sidebar (⌃⌘S)")
             }
             ToolbarItemGroup(placement: .automatic) {
                 HStack(spacing: 6) {
@@ -118,6 +100,13 @@ struct RootView: View {
                 }
             }
         }
+    }
+
+    /// "MacDay" is the window title; this is what sits beside it, module first.
+    private var navigationSubtitle: String {
+        let name = store.title(for: store.selection)
+        guard let detail = pageSubtitle else { return name }
+        return name + "  ·  " + detail
     }
 
     private var pageSubtitle: String? {
