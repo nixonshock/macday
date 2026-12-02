@@ -327,12 +327,15 @@ struct DayBounds {
     /// First day that belongs in Someday: today + 15, so "within 14 days" (today
     /// through today+14) stays in Upcoming.
     let upcomingCutoff: Date
+    /// Where a card lands when dropped into Upcoming: exactly one week out.
+    let startNextWeek: Date
 
     init(now: Date = Date(), calendar: Calendar = .current) {
         startToday = calendar.startOfDay(for: now)
         startTomorrow = calendar.date(byAdding: .day, value: 1, to: startToday)!
         startDayAfter = calendar.date(byAdding: .day, value: 2, to: startToday)!
         upcomingCutoff = calendar.date(byAdding: .day, value: 15, to: startToday)!
+        startNextWeek = calendar.date(byAdding: .day, value: 7, to: startToday)!
     }
 
     /// Overdue lands in Today, tomorrow in Tomorrow, the following 14 days in
@@ -350,7 +353,7 @@ struct DayBounds {
         switch column {
         case .today: return startToday
         case .tomorrow: return startTomorrow
-        case .upcoming: return startDayAfter
+        case .upcoming: return startNextWeek
         case .someday: return nil
         }
     }
