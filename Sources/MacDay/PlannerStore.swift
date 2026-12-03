@@ -5,6 +5,9 @@ import EventKit
 /// Owns the EventKit store and the board's state.
 /// All @Published mutations happen on the main thread.
 final class PlannerStore: ObservableObject {
+    /// One store for the window and the status item.
+    static let shared = PlannerStore()
+
     enum Access { case unknown, granted, denied }
 
     @Published var reminderAccess: Access = .unknown
@@ -47,9 +50,6 @@ final class PlannerStore: ObservableObject {
     @Published var inspectedTaskID: String?
     /// Non-nil while an appointment is being edited; drives the editor sheet.
     @Published var eventDraft: EventDraft?
-    /// Bumped every 30 s so the menu-bar label follows the clock.
-    @Published private(set) var menuBarTick = Date()
-    private var menuBarTimer: Timer?
 
     /// Section visibility — both default to on.
     @Published var showReminders = true {
@@ -132,13 +132,6 @@ final class PlannerStore: ObservableObject {
         observers.append(nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.reload()
         })
-        let ticker = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            self.menuBarTick = Date()
-        }
-        RunLoop.main.add(ticker, forMode: .common)
-        menuBarTimer = ticker
-
         didFinishInit = true
         refreshAccess()
     }
@@ -1094,53 +1087,42 @@ extension PlannerStore {
 // MARK: - Menu bar
 
 extension PlannerStore {
-    /// Which single item the menu bar should summarise.
-    ///
-    /// Calendars on → the next timed appointment; calendars off, or nothing
-    /// scheduled → the soonest reminder. All-day events are skipped: they say
-    /// nothing about what is coming up in the next hour.
-    func menuBarFocus() -> MenuBarFocus? {
-        _ = menuBarTick
-        if showCalendars, let event = upcomingMenuEvents(limit: 1).first {
-            let inProgress = event.start <= Date()
-            return MenuBarFocus(
-                icon: "calendar",
-                detail: inProgress ? "now" : Self.menuTime(event.start),
-                title: event.title,
-                isEvent: true
-            )
-        }
-        guard showReminders, let task = upcomingMenuTasks(limit: 1).first else { return nil }
-        return MenuBarFocus(
-            icon: "checklist",
-            detail: task.due.map { Self.menuTime($0) } ?? "",
-            title: task.title,
-            isEvent: false
-        )
+    /// What the user asked the menu bar to show.
+    private var menuMode: String {
+        UserDefaults.standard.string(forKey: "menuBarContent") ?? "auto"
     }
 
-    /// Rows for the menu bar panel — appointments when calendars are on,
-    /// otherwise the next few reminders.
-    func menuBarRows() -> [MenuBarRow] {
-        _ = menuBarTick
-        if showCalendars {
-            let events = upcomingMenuEvents(limit: 3)
-            if !events.isEmpty {
-                return events.map { event in
-                    MenuBarRow(
-                        id: event.id,
-                        title: event.title,
-                        detail: event.start <= Date()
-                            ? "Now · until " + Self.menuTime(event.end)
-                            : Self.menuTime(event.start) + " – " + Self.menuTime(event.end),
-                        tint: event.color,
-                        isEvent: true,
-                        taskID: nil,
-                        event: event
-                    )
-                }
-            }
+    private var menuIncludesAllDay: Bool {
+        UserDefaults.standard.bool(forKey: "menuBarIncludeAllDay")
+    }
+
+    /// Which single item the menu bar should summarise.
+    ///
+    /// auto  — next appointment (only while Calendars is on), else next reminder
+    /// reminders — reminders only
+    /// events — appointments only, regardless of the Calendars toggle
+    func menuBarFocus() -> MenuBarFocus? {
+        if menuMode != "reminders", menuMode == "events" || showCalendars {
+            if let event = upcomingMenuEvents(limit: 1).first { return focus(for: event) }
         }
+        if menuMode != "events", showReminders, let task = upcomingMenuTasks(limit: 1).first {
+            return MenuBarFocus(
+                icon: "checklist",
+                detail: task.due.map { Self.menuDay($0) } ?? "",
+                title: task.title,
+                isEvent: false
+            )
+        }
+        return nil
+    }
+
+    /// Rows for the menu bar panel.
+    func menuBarRows() -> [MenuBarRow] {
+        if menuMode != "reminders", menuMode == "events" || showCalendars {
+            let events = upcomingMenuEvents(limit: 3)
+            if !events.isEmpty { return events.map(row(for:)) }
+        }
+        guard menuMode != "events" else { return [] }
         return upcomingMenuTasks(limit: 3).map { task in
             MenuBarRow(
                 id: task.id,
@@ -1154,15 +1136,43 @@ extension PlannerStore {
         }
     }
 
+    private func focus(for event: EventCard) -> MenuBarFocus {
+        if event.isAllDay {
+            return MenuBarFocus(icon: "calendar", detail: "All day", title: event.title, isEvent: true)
+        }
+        let inProgress = event.start <= Date()
+        return MenuBarFocus(
+            icon: "calendar",
+            detail: inProgress ? "now" : Self.menuTime(event.start),
+            title: event.title,
+            isEvent: true
+        )
+    }
+
+    private func row(for event: EventCard) -> MenuBarRow {
+        let detail: String
+        if event.isAllDay {
+            detail = "All day"
+        } else if event.start <= Date() {
+            detail = "Now · until " + Self.menuTime(event.end)
+        } else {
+            detail = Self.menuTime(event.start) + " – " + Self.menuTime(event.end)
+        }
+        return MenuBarRow(id: event.id, title: event.title, detail: detail,
+                          tint: event.color, isEvent: true, taskID: nil, event: event)
+    }
+
     private func upcomingMenuEvents(limit: Int) -> [EventCard] {
         let now = Date()
         guard let end = Calendar.current.date(byAdding: .day, value: 14, to: now) else { return [] }
         let predicate = eventStore.predicateForEvents(withStart: now.addingTimeInterval(-6 * 3600),
                                                       end: end,
                                                       calendars: nil)
+        let includeAllDay = menuIncludesAllDay
         let visible = eventStore.events(matching: predicate).filter { event in
             // `endDate` is an implicitly-unwrapped optional — unwrap before comparing.
-            guard let endDate = event.endDate, endDate > now, !event.isAllDay else { return false }
+            guard let endDate = event.endDate, endDate > now else { return false }
+            if event.isAllDay && !includeAllDay { return false }
             let id = event.calendar?.calendarIdentifier ?? ""
             return !hiddenCalendarIDs.contains(id)
         }

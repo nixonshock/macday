@@ -9,6 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The login agent stores an absolute path, so it goes stale the moment
         // the app is moved into /Applications. Rewrite it on every launch.
         if LoginItem.isEnabled { try? LoginItem.set(true) }
+
+        // AppKit status item rather than a SwiftUI MenuBarExtra scene: a scene
+        // cannot be added or removed at runtime, and this one is switchable.
+        StatusBarController.shared.start(with: PlannerStore.shared)
     }
 
     // The menu bar item is the point of staying alive: closing the window should
@@ -21,7 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct MacDayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var store = PlannerStore()
+    // Shared so the AppKit status item can read the same store as the window.
+    @StateObject private var store = PlannerStore.shared
 
     var body: some Scene {
         Window("MacDay", id: "main") {
@@ -66,15 +71,6 @@ struct MacDayApp: App {
                     .disabled(store.inspectedTaskID == nil)
             }
         }
-
-        MenuBarExtra {
-            MenuBarPanel()
-                .environmentObject(store)
-        } label: {
-            MenuBarLabel()
-                .environmentObject(store)
-        }
-        .menuBarExtraStyle(.window)
 
         Settings {
             PreferencesView()

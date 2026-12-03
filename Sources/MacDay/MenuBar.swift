@@ -11,35 +11,10 @@ struct MenuBarFocus {
     let isEvent: Bool
 }
 
-// MARK: - Menu bar label
-
-struct MenuBarLabel: View {
-    @EnvironmentObject var store: PlannerStore
-    @AppStorage("menuBarShowsTitle") private var showsTitle = true
-
-    var body: some View {
-        if showsTitle, let focus = store.menuBarFocus() {
-            Text(labelText(focus))
-        } else if let focus = store.menuBarFocus() {
-            Image(systemName: focus.icon)
-        } else {
-            Image(systemName: "checklist")
-        }
-    }
-
-    private func labelText(_ focus: MenuBarFocus) -> String {
-        let title = focus.title.count > 26
-            ? String(focus.title.prefix(25)) + "…"
-            : focus.title
-        return focus.detail.isEmpty ? title : "\(focus.detail) \(title)"
-    }
-}
-
 // MARK: - Menu bar panel
 
 struct MenuBarPanel: View {
     @EnvironmentObject var store: PlannerStore
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -137,7 +112,10 @@ struct MenuBarPanel: View {
     }
 
     private func showApp() {
-        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = NSApp.windows.first(where: { $0.canBecomeMain }) {
+            window.makeKeyAndOrderFront(nil)
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 }

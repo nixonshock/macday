@@ -120,7 +120,13 @@ final class InstallUIState: ObservableObject {
 
 struct PreferencesView: View {
     @StateObject private var ui = PreferencesUIState()
+
+    @AppStorage("menuBarEnabled") private var menuBarEnabled = true
     @AppStorage("menuBarShowsTitle") private var menuBarShowsTitle = true
+    @AppStorage("menuBarShowsTime") private var menuBarShowsTime = true
+    @AppStorage("menuBarMaxLength") private var menuBarMaxLength = 20
+    @AppStorage("menuBarContent") private var menuBarContent = "auto"
+    @AppStorage("menuBarIncludeAllDay") private var menuBarIncludeAllDay = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -142,14 +148,48 @@ struct PreferencesView: View {
             }
 
             GroupBox("Menu bar") {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Show the next item next to the icon", isOn: $menuBarShowsTitle)
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Show MacDay in the menu bar", isOn: $menuBarEnabled)
                         .toggleStyle(.switch)
-                    Text("When off, the menu bar keeps the icon only. The panel still lists the next three items.")
+
+                    Divider()
+
+                    Toggle("Show the time", isOn: $menuBarShowsTime)
+                        .disabled(!menuBarEnabled)
+                    Toggle("Show the title next to the icon", isOn: $menuBarShowsTitle)
+                        .disabled(!menuBarEnabled)
+
+                    HStack(spacing: 10) {
+                        Text("Max title length")
+                        Stepper(value: $menuBarMaxLength, in: 6...60) {
+                            Text("\(menuBarMaxLength) characters")
+                                .monospacedDigit()
+                        }
+                    }
+                    .disabled(!menuBarEnabled || !menuBarShowsTitle)
+
+                    Picker("Show", selection: $menuBarContent) {
+                        Text("Next appointment, else reminder").tag("auto")
+                        Text("Reminders only").tag("reminders")
+                        Text("Appointments only").tag("events")
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(!menuBarEnabled)
+
+                    Toggle("Include all-day events", isOn: $menuBarIncludeAllDay)
+                        .disabled(!menuBarEnabled || menuBarContent == "reminders")
+
+                    Text("The panel behind the menu bar item always lists the next three items.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 2)
+                .onChange(of: menuBarEnabled) { _ in StatusBarController.shared.refresh() }
+                .onChange(of: menuBarShowsTime) { _ in StatusBarController.shared.refresh() }
+                .onChange(of: menuBarShowsTitle) { _ in StatusBarController.shared.refresh() }
+                .onChange(of: menuBarMaxLength) { _ in StatusBarController.shared.refresh() }
+                .onChange(of: menuBarContent) { _ in StatusBarController.shared.refresh() }
+                .onChange(of: menuBarIncludeAllDay) { _ in StatusBarController.shared.refresh() }
             }
 
             GroupBox("Installation") {
