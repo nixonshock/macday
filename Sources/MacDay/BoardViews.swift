@@ -382,7 +382,7 @@ struct TaskCardView: View {
                 if ui.renaming {
                     TextField("Title", text: $ui.draft)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 15))
+                        .font(.system(size: 13))
                         .focused($renameFocused)
                         .onSubmit(commitRename)
                         .onExitCommand { ui.renaming = false }
@@ -391,7 +391,7 @@ struct TaskCardView: View {
                         }
                 } else {
                     Text(task.title)
-                        .font(.system(size: 15))
+                        .font(.system(size: 13))
                         .strikethrough(ui.checked)
                         .foregroundStyle(ui.checked ? Color.secondary : Color.primary)
                         .fixedSize(horizontal: false, vertical: true)
