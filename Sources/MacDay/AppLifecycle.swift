@@ -161,10 +161,15 @@ struct PreferencesView: View {
 
                     HStack(spacing: 10) {
                         Text("Max title length")
-                        Stepper(value: $menuBarMaxLength, in: 6...60) {
-                            Text("\(menuBarMaxLength) characters")
-                                .monospacedDigit()
-                        }
+                        TextField("", value: $menuBarMaxLength, format: .number)
+                            .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 52)
+                        Text("characters")
+                            .foregroundStyle(.secondary)
+                        Stepper("", value: $menuBarMaxLength, in: 6...60)
+                            .labelsHidden()
+                            .help("Type a number, or step between 6 and 60")
                     }
                     .disabled(!menuBarEnabled || !menuBarShowsTitle)
 

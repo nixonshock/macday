@@ -108,6 +108,16 @@ struct RootView: View {
                         .lineLimit(1)
                 }
             }
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    openSettings()
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 13, weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .help("Settings (⌘,)")
+            }
             ToolbarItemGroup(placement: .automatic) {
                 HStack(spacing: 6) {
                     FilterChip(title: "Reminders", tint: .blue, isOn: $store.showReminders,
@@ -126,6 +136,16 @@ struct RootView: View {
             EventEditorView(draft: draft)
                 .environmentObject(store)
         }
+    }
+
+    /// Opens the Settings scene from anywhere in the app.
+    ///
+    /// `SettingsLink` is macOS 14+, and this app targets 13, so the window is
+    /// opened through the responder chain instead.
+    private func openSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        if NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) { return }
+        NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
     }
 
     private var pageSubtitle: String? {
