@@ -11,8 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if LoginItem.isEnabled { try? LoginItem.set(true) }
     }
 
+    // The menu bar item is the point of staying alive: closing the window should
+    // leave MacDay running (⌘Q still quits, and the panel has its own Quit).
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        false
     }
 }
 
@@ -64,6 +66,15 @@ struct MacDayApp: App {
                     .disabled(store.inspectedTaskID == nil)
             }
         }
+
+        MenuBarExtra {
+            MenuBarPanel()
+                .environmentObject(store)
+        } label: {
+            MenuBarLabel()
+                .environmentObject(store)
+        }
+        .menuBarExtraStyle(.window)
 
         Settings {
             PreferencesView()

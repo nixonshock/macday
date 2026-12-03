@@ -47,6 +47,9 @@ final class PlannerStore: ObservableObject {
     @Published var inspectedTaskID: String?
     /// Non-nil while an appointment is being edited; drives the editor sheet.
     @Published var eventDraft: EventDraft?
+    /// Bumped every 30 s so the menu-bar label follows the clock.
+    @Published private(set) var menuBarTick = Date()
+    private var menuBarTimer: Timer?
 
     /// Section visibility — both default to on.
     @Published var showReminders = true {
@@ -129,6 +132,13 @@ final class PlannerStore: ObservableObject {
         observers.append(nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.reload()
         })
+        let ticker = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.menuBarTick = Date()
+        }
+        RunLoop.main.add(ticker, forMode: .common)
+        menuBarTimer = ticker
+
         didFinishInit = true
         refreshAccess()
     }
@@ -1078,5 +1088,106 @@ extension PlannerStore {
 
     func closeEventEditor() {
         eventDraft = nil
+    }
+}
+
+// MARK: - Menu bar
+
+extension PlannerStore {
+    /// Which single item the menu bar should summarise.
+    ///
+    /// Calendars on → the next timed appointment; calendars off, or nothing
+    /// scheduled → the soonest reminder. All-day events are skipped: they say
+    /// nothing about what is coming up in the next hour.
+    func menuBarFocus() -> MenuBarFocus? {
+        _ = menuBarTick
+        if showCalendars, let event = upcomingMenuEvents(limit: 1).first {
+            let inProgress = event.start <= Date()
+            return MenuBarFocus(
+                icon: "calendar",
+                detail: inProgress ? "now" : Self.menuTime(event.start),
+                title: event.title,
+                isEvent: true
+            )
+        }
+        guard showReminders, let task = upcomingMenuTasks(limit: 1).first else { return nil }
+        return MenuBarFocus(
+            icon: "checklist",
+            detail: task.due.map { Self.menuTime($0) } ?? "",
+            title: task.title,
+            isEvent: false
+        )
+    }
+
+    /// Rows for the menu bar panel — appointments when calendars are on,
+    /// otherwise the next few reminders.
+    func menuBarRows() -> [MenuBarRow] {
+        _ = menuBarTick
+        if showCalendars {
+            let events = upcomingMenuEvents(limit: 3)
+            if !events.isEmpty {
+                return events.map { event in
+                    MenuBarRow(
+                        id: event.id,
+                        title: event.title,
+                        detail: event.start <= Date()
+                            ? "Now · until " + Self.menuTime(event.end)
+                            : Self.menuTime(event.start) + " – " + Self.menuTime(event.end),
+                        tint: event.color,
+                        isEvent: true,
+                        taskID: nil,
+                        event: event
+                    )
+                }
+            }
+        }
+        return upcomingMenuTasks(limit: 3).map { task in
+            MenuBarRow(
+                id: task.id,
+                title: task.title,
+                detail: task.due.map { Self.menuDay($0) } ?? "No due date",
+                tint: task.listColor,
+                isEvent: false,
+                taskID: task.id,
+                event: nil
+            )
+        }
+    }
+
+    private func upcomingMenuEvents(limit: Int) -> [EventCard] {
+        let now = Date()
+        guard let end = Calendar.current.date(byAdding: .day, value: 14, to: now) else { return [] }
+        let predicate = eventStore.predicateForEvents(withStart: now.addingTimeInterval(-6 * 3600),
+                                                      end: end,
+                                                      calendars: nil)
+        let visible = eventStore.events(matching: predicate).filter { event in
+            // `endDate` is an implicitly-unwrapped optional — unwrap before comparing.
+            guard let endDate = event.endDate, endDate > now, !event.isAllDay else { return false }
+            let id = event.calendar?.calendarIdentifier ?? ""
+            return !hiddenCalendarIDs.contains(id)
+        }
+        return visible
+            .sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
+            .prefix(limit)
+            .map(EventCard.init(event:))
+    }
+
+    private func upcomingMenuTasks(limit: Int) -> [TaskCard] {
+        allTaskCards
+            .filter { $0.due != nil }
+            .sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    static func menuTime(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
+    static func menuDay(_ date: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return "Today " + menuTime(date) }
+        if cal.isDateInTomorrow(date) { return "Tomorrow " + menuTime(date) }
+        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 }

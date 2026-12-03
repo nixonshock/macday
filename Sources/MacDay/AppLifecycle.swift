@@ -120,6 +120,7 @@ final class InstallUIState: ObservableObject {
 
 struct PreferencesView: View {
     @StateObject private var ui = PreferencesUIState()
+    @AppStorage("menuBarShowsTitle") private var menuBarShowsTitle = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -138,6 +139,17 @@ struct PreferencesView: View {
                         }
                     }
                     .padding(.vertical, 2)
+            }
+
+            GroupBox("Menu bar") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Show the next item next to the icon", isOn: $menuBarShowsTitle)
+                        .toggleStyle(.switch)
+                    Text("When off, the menu bar keeps the icon only. The panel still lists the next three items.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
             }
 
             GroupBox("Installation") {
