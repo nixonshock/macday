@@ -588,7 +588,7 @@ struct EventCardView: View {
                 .padding(.horizontal, 4.5)
             VStack(alignment: .leading, spacing: 4) {
                 Text(event.title)
-                    .font(.system(size: 15))
+                    .font(.system(size: 13))
                     .fixedSize(horizontal: false, vertical: true)
                 Label(timeText, systemImage: "calendar")
                     .font(.caption)
