@@ -85,7 +85,7 @@ struct RootView: View {
             // macOS draws its own container around toolbar items, so any
             // background of ours would read as a pill inside a pill.
             ToolbarItem(placement: .navigation) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.14)) { store.sidebarVisible.toggle() }
                     } label: {
@@ -102,7 +102,7 @@ struct RootView: View {
                     Text("\u{203A}")
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 1)
+                        .padding(.horizontal, 3)
 
                     Text(store.title(for: store.selection))
                         .font(.system(size: 13, weight: .semibold))
@@ -120,7 +120,7 @@ struct RootView: View {
                 .help("Settings (⌘,)")
             }
             ToolbarItemGroup(placement: .automatic) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     FilterChip(title: "Reminders", tint: .blue, isOn: $store.showReminders,
                                help: "Show or hide reminders on the board")
                     FilterChip(title: "Calendars", tint: .red, isOn: $store.showCalendars,
@@ -728,7 +728,7 @@ struct FilterChip: View {
         Button {
             isOn.toggle()
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(isOn ? tint : Color.secondary.opacity(0.7))
@@ -736,8 +736,9 @@ struct FilterChip: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(isOn ? Color.primary : Color.secondary)
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
+            .padding(.leading, 8)
+            .padding(.trailing, 11)
+            .padding(.vertical, 5)
             .background(
                 Capsule(style: .continuous)
                     .fill(isOn ? tint.opacity(0.15) : Color.primary.opacity(0.05))

@@ -129,10 +129,12 @@ struct PreferencesView: View {
     @AppStorage("menuBarIncludeAllDay") private var menuBarIncludeAllDay = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            GroupBox("Startup") {
+        // A grouped Form rather than stacked GroupBoxes: macOS gives it the same
+        // inset rows, label gutters and section spacing as System Settings, so
+        // nothing has to be hand-spaced.
+        Form {
+            Section {
                 Toggle("Open MacDay at login", isOn: $ui.launchAtLogin)
-                    .toggleStyle(.switch)
                     .onChange(of: ui.launchAtLogin) { wanted in
                         do {
                             try LoginItem.set(wanted)
@@ -144,95 +146,85 @@ struct PreferencesView: View {
                             ui.launchAtLogin = LoginItem.isEnabled
                         }
                     }
-                    .padding(.vertical, 2)
+            } header: {
+                Text("Startup")
             }
 
-            GroupBox("Menu bar") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Show MacDay in the menu bar", isOn: $menuBarEnabled)
-                        .toggleStyle(.switch)
+            Section {
+                Toggle("Show MacDay in the menu bar", isOn: $menuBarEnabled)
 
-                    Divider()
-
+                Group {
                     Toggle("Show the time", isOn: $menuBarShowsTime)
-                        .disabled(!menuBarEnabled)
                     Toggle("Show the title next to the icon", isOn: $menuBarShowsTitle)
-                        .disabled(!menuBarEnabled)
 
-                    HStack(spacing: 10) {
-                        Text("Max title length")
-                        TextField("", value: $menuBarMaxLength, format: .number)
-                            .textFieldStyle(.roundedBorder)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 52)
-                        Text("characters")
-                            .foregroundStyle(.secondary)
-                        Stepper("", value: $menuBarMaxLength, in: 6...60)
-                            .labelsHidden()
-                            .help("Type a number, or step between 6 and 60")
+                    LabeledContent("Max title length") {
+                        HStack(spacing: 8) {
+                            TextField("", value: $menuBarMaxLength, format: .number)
+                                .textFieldStyle(.roundedBorder)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 52)
+                            Text("characters")
+                                .foregroundStyle(.secondary)
+                            Stepper("", value: $menuBarMaxLength, in: 6...60)
+                                .labelsHidden()
+                                .help("Type a number, or step between 6 and 60")
+                        }
                     }
-                    .disabled(!menuBarEnabled || !menuBarShowsTitle)
+                    .disabled(!menuBarShowsTitle)
 
                     Picker("Show", selection: $menuBarContent) {
                         Text("Next appointment, else reminder").tag("auto")
                         Text("Reminders only").tag("reminders")
                         Text("Appointments only").tag("events")
                     }
-                    .pickerStyle(.menu)
-                    .disabled(!menuBarEnabled)
 
                     Toggle("Include all-day events", isOn: $menuBarIncludeAllDay)
-                        .disabled(!menuBarEnabled || menuBarContent == "reminders")
-
-                    Text("The panel behind the menu bar item always lists the next three items.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .disabled(menuBarContent == "reminders")
                 }
-                .padding(.vertical, 2)
-                .onChange(of: menuBarEnabled) { _ in StatusBarController.shared.refresh() }
-                .onChange(of: menuBarShowsTime) { _ in StatusBarController.shared.refresh() }
-                .onChange(of: menuBarShowsTitle) { _ in StatusBarController.shared.refresh() }
-                .onChange(of: menuBarMaxLength) { _ in StatusBarController.shared.refresh() }
-                .onChange(of: menuBarContent) { _ in StatusBarController.shared.refresh() }
-                .onChange(of: menuBarIncludeAllDay) { _ in StatusBarController.shared.refresh() }
+                .disabled(!menuBarEnabled)
+            } header: {
+                Text("Menu bar")
+            } footer: {
+                Text("The panel behind the menu bar item always lists the next three items.")
             }
 
-            GroupBox("Installation") {
-                HStack(alignment: .center, spacing: 8) {
-                    if ui.installed {
+            Section {
+                if ui.installed {
+                    Label {
+                        Text("Installed in Applications")
+                    } icon: {
                         Image(systemName: "checkmark.seal.fill")
                             .foregroundStyle(.green)
-                        Text("Installed in Applications")
-                    } else if AppInstaller.canInstall {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("MacDay is running outside Applications")
-                                .font(.system(size: 12, weight: .medium))
-                            Button("Move to Applications") {
-                                AppInstaller.install { error in
-                                    ui.message = error
-                                    ui.installed = AppInstaller.isInstalled
-                                }
+                    }
+                } else if AppInstaller.canInstall {
+                    LabeledContent("MacDay is running outside Applications") {
+                        Button("Move to Applications") {
+                            AppInstaller.install { error in
+                                ui.message = error
+                                ui.installed = AppInstaller.isInstalled
                             }
                         }
-                    } else {
-                        Text("Move MacDay.app into Applications manually.")
-                            .font(.system(size: 12))
                     }
-                    Spacer(minLength: 0)
+                } else {
+                    Text("Move MacDay.app into Applications manually.")
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 2)
+            } header: {
+                Text("Installation")
+            } footer: {
+                if let message = ui.message {
+                    Text(message)
+                }
             }
-
-            if let message = ui.message {
-                Text(message)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 0)
         }
-        .padding(20)
-        .frame(width: 420, height: 230, alignment: .topLeading)
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .onChange(of: menuBarEnabled) { _ in StatusBarController.shared.refresh() }
+        .onChange(of: menuBarShowsTime) { _ in StatusBarController.shared.refresh() }
+        .onChange(of: menuBarShowsTitle) { _ in StatusBarController.shared.refresh() }
+        .onChange(of: menuBarMaxLength) { _ in StatusBarController.shared.refresh() }
+        .onChange(of: menuBarContent) { _ in StatusBarController.shared.refresh() }
+        .onChange(of: menuBarIncludeAllDay) { _ in StatusBarController.shared.refresh() }
     }
 }
 
