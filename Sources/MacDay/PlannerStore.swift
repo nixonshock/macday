@@ -627,17 +627,19 @@ final class PlannerStore: ObservableObject {
     /// Tasks due that day that have a time-of-day — they belong in the grid.
     func timedTasksOn(_ day: Date) -> [TaskCard] {
         guard showReminders else { return [] }
-        let calendar = Calendar.current
-        return filtered(tasksOn(day, includingOverdue: calendar.isDateInToday(day)))
-            .filter { $0.hasTime }
+        // No overdue carry-over here: the grid only draws reminders due on this
+        // day. Overdue ones go to the all-day strip (see untimedTasksOn).
+        return filtered(tasksOn(day)).filter { $0.hasTime }
     }
 
     /// Tasks due that day without a time — they live in the all-day strip.
     func untimedTasksOn(_ day: Date) -> [TaskCard] {
         guard showReminders else { return [] }
         let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        // Overdue reminders, timed or not, ride along in today's all-day strip.
         return filtered(tasksOn(day, includingOverdue: calendar.isDateInToday(day)))
-            .filter { !$0.hasTime }
+            .filter { !$0.hasTime || ($0.due ?? start) < start }
     }
 
     func allDayEventsOn(_ day: Date) -> [EventCard] {

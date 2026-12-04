@@ -599,7 +599,9 @@ struct CalendarView: View {
 
     private func offsetY(_ date: Date, on day: Date) -> CGFloat {
         let minutes = minutesFromGridStart(date, on: day)
-        return max(0, minutes * (rowHeight / 60))
+        // Keep out-of-range times (before startHour, or in the last hour) on the grid.
+        let maxY = CGFloat(endHour - startHour) * rowHeight - 24   // 24 = taskBlock height
+        return min(max(0, minutes * (rowHeight / 60)), maxY)
     }
 
     /// A reminder with a time, drawn like an appointment but tinted by its list.
