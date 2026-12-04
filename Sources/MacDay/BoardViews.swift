@@ -108,19 +108,27 @@ struct RootView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                 }
+                // Order matters: size to content first, then pad, then re-measure.
+                // Padding applied before fixedSize is measured inside the content
+                // and never reaches the capsule edge; a fixed frame(width:) clips.
+                .fixedSize()
+                .padding(.horizontal, 12)
+                .id(store.title(for: store.selection))
             }
+            // Gear and the three filters are ONE toolbar entry on purpose: separate
+            // entries get merged into a shared capsule that hugs their content, so
+            // the first icon and the last word touch the glass edge.
             ToolbarItem(placement: .automatic) {
-                Button {
-                    openSettings()
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 13, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .help("Settings (⌘,)")
-            }
-            ToolbarItemGroup(placement: .automatic) {
                 HStack(spacing: 8) {
+                    Button {
+                        openSettings()
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Settings (\u{2318},)")
+
                     FilterChip(title: "Reminders", tint: .blue, isOn: $store.showReminders,
                                help: "Show or hide reminders on the board")
                     FilterChip(title: "Calendars", tint: .red, isOn: $store.showCalendars,
@@ -128,6 +136,8 @@ struct RootView: View {
                     FilterChip(title: "Flagged", tint: .orange, isOn: $store.flaggedOnly,
                                help: "Only show tasks flagged as important")
                 }
+                .fixedSize()
+                .padding(.horizontal, 10)
             }
         }
         // No window-toolbar material: on macOS 26 every toolbar item is drawn
