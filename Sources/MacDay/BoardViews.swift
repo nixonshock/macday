@@ -22,6 +22,7 @@ final class CardUIState: ObservableObject {
 
 struct RootView: View {
     @EnvironmentObject var store: PlannerStore
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
@@ -138,14 +139,15 @@ struct RootView: View {
         }
     }
 
-    /// Opens the Settings scene from anywhere in the app.
+    /// Opens the Settings window.
     ///
-    /// `SettingsLink` is macOS 14+, and this app targets 13, so the window is
-    /// opened through the responder chain instead.
+    /// The `showSettingsWindow:` selector is the common recipe but it needs a
+    /// responder chain that is willing to handle it — from a toolbar button with
+    /// no key window it silently does nothing. A `Window` scene with an id can be
+    /// opened directly instead, which works regardless of focus.
     private func openSettings() {
+        openWindow(id: "settings")
         NSApp.activate(ignoringOtherApps: true)
-        if NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) { return }
-        NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
     }
 
     private var pageSubtitle: String? {

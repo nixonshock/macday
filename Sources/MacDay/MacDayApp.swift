@@ -70,10 +70,28 @@ struct MacDayApp: App {
                     .keyboardShortcut("w", modifiers: [.command, .shift])
                     .disabled(store.inspectedTaskID == nil)
             }
+            SettingsCommands()
         }
 
-        Settings {
+        Window("Settings", id: "settings") {
             PreferencesView()
+                .environmentObject(store)
+        }
+        .windowResizability(.contentSize)
+    }
+}
+
+/// ⌘, opens the Settings window.
+///
+/// Replaces the default app-settings item, which disappears when a plain
+/// `Settings` scene is swapped for a `Window(id:)` scene.
+struct SettingsCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { openWindow(id: "settings") }
+                .keyboardShortcut(",", modifiers: .command)
         }
     }
 }
