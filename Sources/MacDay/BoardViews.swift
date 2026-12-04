@@ -75,7 +75,6 @@ struct RootView: View {
             if store.calendarAccess == .denied {
                 calendarBanner
             }
-            filterRow
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -120,6 +119,16 @@ struct RootView: View {
                 .buttonStyle(.plain)
                 .help("Settings (⌘,)")
             }
+            ToolbarItemGroup(placement: .automatic) {
+                HStack(spacing: 8) {
+                    FilterChip(title: "Reminders", tint: .blue, isOn: $store.showReminders,
+                               help: "Show or hide reminders on the board")
+                    FilterChip(title: "Calendars", tint: .red, isOn: $store.showCalendars,
+                               help: "Show or hide calendar events")
+                    FilterChip(title: "Flagged", tint: .orange, isOn: $store.flaggedOnly,
+                               help: "Only show tasks flagged as important")
+                }
+            }
         }
         // No window-toolbar material: on macOS 26 every toolbar item is drawn
         // inside a glass capsule, which turned the flat title into one big pill.
@@ -128,26 +137,6 @@ struct RootView: View {
             EventEditorView(draft: draft)
                 .environmentObject(store)
         }
-    }
-
-    /// Reminders / Calendars / Flagged.
-    ///
-    /// Drawn here rather than in the toolbar: macOS 26 wraps every toolbar item in
-    /// a glass capsule, and a capsule around three capsule-shaped chips reads as a
-    /// pill inside a pill. This row has no chrome of its own at all.
-    private var filterRow: some View {
-        HStack(spacing: 4) {
-            Spacer(minLength: 0)
-            FlatFilter(title: "Reminders", tint: .blue, isOn: $store.showReminders,
-                       help: "Show or hide reminders")
-            FlatFilter(title: "Calendars", tint: .red, isOn: $store.showCalendars,
-                       help: "Show or hide calendar events")
-            FlatFilter(title: "Flagged", tint: .orange, isOn: $store.flaggedOnly,
-                       help: "Only show flagged tasks")
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 2)
     }
 
     /// Opens the Settings window.
@@ -724,12 +713,12 @@ struct KeyboardMonitor: ViewModifier {
     }
 }
 
-// MARK: - Board filters
+// MARK: - Toolbar chips
 
-/// A filter toggle with no chrome: glyph plus word, nothing else. A filled capsule
-/// looked wrong twice over — the system already wraps toolbar items in glass, and
-/// an empty checkbox on a dark toolbar reads as a hole rather than "off".
-struct FlatFilter: View {
+/// A toolbar toggle drawn as a capsule instead of a system checkbox: the empty
+/// checkbox renders as a dark hole on a dark toolbar, and its label greys out in
+/// a way that reads as disabled rather than "off".
+struct FilterChip: View {
     let title: String
     let tint: Color
     @Binding var isOn: Bool
@@ -739,19 +728,26 @@ struct FlatFilter: View {
         Button {
             isOn.toggle()
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(isOn ? tint : Color.secondary.opacity(0.55))
+                    .foregroundStyle(isOn ? tint : Color.secondary.opacity(0.7))
                 Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(isOn ? Color.primary : Color.secondary)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            // No fill, no border, no capsule: the only thing drawn is the glyph
-            // and the word. Hit area is still the full padded rectangle.
-            .contentShape(Rectangle())
+            .padding(.leading, 8)
+            .padding(.trailing, 11)
+            .padding(.vertical, 5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isOn ? tint.opacity(0.15) : Color.primary.opacity(0.05))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(isOn ? tint.opacity(0.35) : Color.primary.opacity(0.09))
+            )
+            .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(.plain)
         .help(help)
