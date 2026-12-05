@@ -51,9 +51,9 @@ jobs:
           # left, Applications on the right, left-to-right. Plain hdiutil just dumps
           # both files wherever Finder's defaults put them, which is what looked small
           # and backwards.
-          brew install create-dmg >/dev/null
+          brew install create-dmg >/dev/null 2>&1 || echo "create-dmg unavailable, will use hdiutil"
           rm -f MacDay.dmg
-          if ! create-dmg \
+          if command -v create-dmg >/dev/null 2>&1 && create-dmg \
             --volname "MacDay" \
             --volicon "Support/AppIcon.icns" \
             --background "Support/dmg-background.png" \
