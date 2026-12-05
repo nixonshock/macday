@@ -261,6 +261,32 @@ final class PlannerStore: ObservableObject {
         UserDefaults.standard.set(Array(hiddenCalendarIDs), forKey: Self.hiddenCalendarsKey)
     }
 
+    /// Drag-move / drag-resize from the week grid. Same read-back habit as create
+    /// and edit: if the calendar stores a different start time, say so.
+    func reschedule(_ card: EventCard, start: Date, end: Date) {
+        guard let event = liveEvent(card.eventID),
+              event.calendar?.allowsContentModifications == true else {
+            errorMessage = "That calendar does not allow changes."
+            return
+        }
+        event.startDate = start
+        event.endDate = end
+        do {
+            try eventStore.save(event, span: .thisEvent, commit: true)
+        } catch {
+            errorMessage = "Could not reschedule: \(error.localizedDescription)"
+            return
+        }
+        if let check = liveEvent(card.eventID),
+           abs(check.startDate.timeIntervalSince(start)) > 60 {
+            errorMessage = "The calendar stored this event at "
+                + check.startDate.formatted(date: .omitted, time: .shortened)
+                + " instead of " + start.formatted(date: .omitted, time: .shortened)
+                + " — check the time zone of that calendar."
+        }
+        reload()
+    }
+
     // MARK: - Presets
 
     /// What the current screen amounts to: list, calendar scale, the three
@@ -287,12 +313,18 @@ final class PlannerStore: ObservableObject {
 
     /// Overwrites the selected preset, keeping its name and id.
     func updateActivePreset() {
-        guard let id = activePresetID,
-              let index = presets.firstIndex(where: { $0.id == id }) else { return }
+        guard let id = activePresetID else { return }
+        updatePreset(id)
+    }
+
+    /// Overwrites any preset with what is on screen now.
+    func updatePreset(_ id: UUID) {
+        guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
         var preset = currentPresetSnapshot
         preset.id = id
         preset.name = presets[index].name
         presets[index] = preset
+        activePresetID = id
         persistPresets()
     }
 

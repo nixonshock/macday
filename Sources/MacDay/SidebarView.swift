@@ -75,6 +75,15 @@ struct SidebarView: View {
                     row(.allTasks)
                     row(.calendar)
 
+                    // Presets sit with the smart lists: they are views of the same
+                    // kind, and one click is the whole point of having them.
+                    if !store.presets.isEmpty {
+                        groupHeader("Presets", expanded: true, toggle: nil)
+                        ForEach(store.presets) { preset in
+                            presetRow(preset)
+                        }
+                    }
+
                     if !store.lists.isEmpty {
                         groupHeader("My Lists", expanded: store.listsExpanded,
                                     toggle: { store.toggleListsSection() })
@@ -154,6 +163,44 @@ struct SidebarView: View {
             Color.dynamic(light: 0xF3EFEA, dark: 0x18181A)
                 .ignoresSafeArea(.container, edges: .top)
         )
+    }
+
+    private func presetRow(_ preset: ViewPreset) -> some View {
+        let isActive = store.activePresetID == preset.id
+        return Button {
+            store.applyPreset(preset)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "square.stack")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 14)
+                Text(preset.name)
+                    .font(.system(size: 13, weight: isActive ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if isActive {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 3)
+            .padding(.horizontal, 8)
+            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isActive ? Color.primary.opacity(0.07) : Color.clear)
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 2)
+        .help(store.summary(for: preset))
+        .contextMenu {
+            Button("Save current view into “\(preset.name)”") { store.updatePreset(preset.id) }
+            Divider()
+            Button("Delete Preset", role: .destructive) { store.deletePreset(preset.id) }
+        }
     }
 
     private func calendarRow(_ calendar: CalendarOption) -> some View {

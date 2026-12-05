@@ -32,6 +32,17 @@ enum CalendarScale: String, CaseIterable, Identifiable {
 /// four bodies. Scale is remembered between launches.
 struct CalendarView: View {
     /// Live drag on the time grid: the ghost block and, on release, the new event.
+    // Dragging an existing appointment: mode says whether the whole block moves
+    // or only its top/bottom edge. `delta` is a live vertical translation so the
+    // block follows the pointer before anything is written to EventKit.
+    private enum EventDragMode { case move, top, bottom }
+    private struct EventDrag: Equatable {
+        let id: String
+        let mode: EventDragMode
+        var delta: CGFloat
+    }
+
+    @State private var eventDrag: EventDrag?
     @State private var dragDay: Date?
     @State private var dragFromY: CGFloat?
     @State private var dragToY: CGFloat?
@@ -657,6 +668,73 @@ struct CalendarView: View {
         }
     }
 
+    // MARK: - Dragging appointments
+
+    private func liveDragOffset(for event: EventCard) -> CGFloat {
+        guard let drag = eventDrag, drag.id == event.id else { return 0 }
+        return drag.delta
+    }
+
+    private func eventResizeHandle(_ event: EventCard, mode: EventDragMode) -> some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.02))
+            .frame(height: 7)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        guard event.isEditable else { return }
+                        eventDrag = EventDrag(id: event.id, mode: mode,
+                                              delta: value.translation.height)
+                    }
+                    .onEnded { value in
+                        commitEventDrag(event, mode: mode, delta: value.translation.height)
+                    }
+            )
+    }
+
+    /// Applies the drag once, on release: snapped to 15 minutes, clamped inside the
+    /// visible day, and never shorter than 15 minutes.
+    private func commitEventDrag(_ event: EventCard, mode: EventDragMode, delta: CGFloat) {
+        defer { eventDrag = nil }
+        guard event.isEditable, abs(delta) > 2 else { return }
+
+        let minutes = Double(delta) * 60.0 / rowHeight
+        let snapped = (minutes / 15).rounded() * 15
+        guard snapped != 0 else { return }
+        let shift = snapped * 60
+
+        var start = event.start
+        var end = event.end
+        switch mode {
+        case .move:
+            start = start.addingTimeInterval(shift)
+            end = end.addingTimeInterval(shift)
+        case .top:
+            start = min(start.addingTimeInterval(shift), end.addingTimeInterval(-15 * 60))
+        case .bottom:
+            end = max(end.addingTimeInterval(shift), start.addingTimeInterval(15 * 60))
+        }
+
+        // Keep the block inside the grid it was dragged in: a move that pushed the
+        // appointment past the visible hours would make it vanish from this column.
+        let calendar = Calendar.current
+        if let gridStart = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: event.start),
+           let gridEnd = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: event.start) {
+            let duration = end.timeIntervalSince(start)
+            if start < gridStart {
+                start = gridStart
+                end = start.addingTimeInterval(duration)
+            }
+            if end > gridEnd {
+                end = gridEnd
+                start = max(gridStart, end.addingTimeInterval(-duration))
+            }
+        }
+
+        store.reschedule(event, start: start, end: end)
+    }
+
     // MARK: - Overlap layout
 
     private struct PlacedEvent: Identifiable {
@@ -751,8 +829,21 @@ struct CalendarView: View {
                 .fill(event.color.opacity(0.88))
         )
         .padding(.horizontal, 2)
+        .offset(y: liveDragOffset(for: event))
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { store.beginEditing(event) }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 3)
+                .onChanged { value in
+                    guard event.isEditable else { return }
+                    eventDrag = EventDrag(id: event.id, mode: .move, delta: value.translation.height)
+                }
+                .onEnded { value in
+                    commitEventDrag(event, mode: .move, delta: value.translation.height)
+                }
+        )
+        .overlay(alignment: .top) { eventResizeHandle(event, mode: .top) }
+        .overlay(alignment: .bottom) { eventResizeHandle(event, mode: .bottom) }
         .contextMenu {
             if event.isEditable {
                 Button("Edit event…") { store.beginEditing(event) }
