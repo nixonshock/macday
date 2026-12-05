@@ -147,6 +147,10 @@ struct RootView: View {
             EventEditorView(draft: draft)
                 .environmentObject(store)
         }
+        .onAppear {
+            // Handed to the menu bar popover, which lives outside any scene.
+            SettingsOpener.shared.open = { openWindow(id: "settings") }
+        }
     }
 
     /// Opens the Settings window.

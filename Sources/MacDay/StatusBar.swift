@@ -6,13 +6,15 @@ import SwiftUI
 /// Deliberately AppKit rather than SwiftUI's `MenuBarExtra`: a Scene cannot be
 /// added or removed at runtime, so a "show in the menu bar" switch would need a
 /// relaunch to take effect. `NSStatusItem` installs and removes immediately.
-final class StatusBarController: NSObject, ObservableObject {
+final class StatusBarController: NSObject, ObservableObject, NSPopoverDelegate {
     static let shared = StatusBarController()
 
     private var item: NSStatusItem?
     private var popover = NSPopover()
     private var ticker: Timer?
     private weak var store: PlannerStore?
+    private var localMonitor: Any?
+    private var globalMonitor: Any?
 
     private var enabled: Bool { UserDefaults.standard.object(forKey: "menuBarEnabled") as? Bool ?? true }
     private var showsTitle: Bool { UserDefaults.standard.object(forKey: "menuBarShowsTitle") as? Bool ?? true }
@@ -28,11 +30,15 @@ final class StatusBarController: NSObject, ObservableObject {
     func start(with store: PlannerStore) {
         self.store = store
         popover.behavior = .transient
+        popover.delegate = self
         popover.animates = false
         popover.contentSize = NSSize(width: 330, height: 250)
         popover.contentViewController = NSHostingController(
             rootView: MenuBarPanel().environmentObject(store)
         )
+        NotificationCenter.default.addObserver(forName: .macDayCloseMenuPanel, object: nil, queue: .main) { [weak self] _ in
+            self?.popover.performClose(nil)
+        }
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             self?.refreshTitle()
         }
@@ -92,6 +98,46 @@ final class StatusBarController: NSObject, ObservableObject {
             button.title = ""
         }
         button.toolTip = focus.map { $0.detail.isEmpty ? $0.title : "\($0.detail) \($0.title)" }
+    }
+
+    // MARK: - Outside clicks
+
+    func popoverDidShow(_ notification: Notification) {
+        installClickMonitors()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        removeClickMonitors()
+    }
+
+    private func installClickMonitors() {
+        removeClickMonitors()
+        // Clicks inside this app (the main window, the status button) never reach a
+        // global monitor, so a local one closes the panel for those.
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            let inPopover = event.window === self.popover.contentViewController?.view.window
+            let inStatusItem = event.window === self.item?.button?.window
+            if !inPopover && !inStatusItem {
+                self.popover.performClose(nil)
+            }
+            return event
+        }
+        // Clicks anywhere else on screen (other apps, desktop) only arrive here.
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.popover.performClose(nil)
+        }
+    }
+
+    private func removeClickMonitors() {
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        localMonitor = nil
+        globalMonitor = nil
+    }
+
+    deinit {
+        removeClickMonitors()
     }
 
     @objc private func togglePopover() {
