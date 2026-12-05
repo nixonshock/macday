@@ -370,6 +370,32 @@ final class PlannerStore: ObservableObject {
         return parts.joined(separator: " · ")
     }
 
+    /// Drag-and-drop reordering in the sidebar. The dropdown iterates the same
+    /// array, so both surfaces always agree on the order.
+    func movePreset(_ id: UUID, before targetID: UUID) {
+        guard let from = presets.firstIndex(where: { $0.id == id }),
+              let to = presets.firstIndex(where: { $0.id == targetID }),
+              from != to else { return }
+        var updated = presets
+        let moving = updated.remove(at: from)
+        let insertion = from < to ? to - 1 : to
+        updated.insert(moving, at: max(0, min(insertion, updated.count)))
+        presets = updated
+        persistPresets()
+    }
+
+    /// Keyboard/menu fallback for the same thing.
+    func movePreset(_ id: UUID, by offset: Int) {
+        guard let from = presets.firstIndex(where: { $0.id == id }) else { return }
+        let to = from + offset
+        guard to >= 0, to < presets.count else { return }
+        var updated = presets
+        let moving = updated.remove(at: from)
+        updated.insert(moving, at: to)
+        presets = updated
+        persistPresets()
+    }
+
     private func persistPresets() {
         let defaults = UserDefaults.standard
         if let data = try? JSONEncoder().encode(presets) {

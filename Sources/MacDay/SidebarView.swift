@@ -195,8 +195,17 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 2)
-        .help(store.summary(for: preset))
+        .help(store.summary(for: preset) + " — drag to reorder")
+        .draggable(preset.id.uuidString)
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first, let moving = UUID(uuidString: raw) else { return false }
+            store.movePreset(moving, before: preset.id)
+            return true
+        }
         .contextMenu {
+            Button("Move Up") { store.movePreset(preset.id, by: -1) }
+            Button("Move Down") { store.movePreset(preset.id, by: 1) }
+            Divider()
             Button("Save current view into “\(preset.name)”") { store.updatePreset(preset.id) }
             Divider()
             Button("Delete Preset", role: .destructive) { store.deletePreset(preset.id) }
