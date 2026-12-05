@@ -40,6 +40,8 @@ struct CalendarView: View {
         let id: String
         let mode: EventDragMode
         var delta: CGFloat
+        /// Whole columns the pointer has crossed, for moving an event to another day.
+        var dayShift: Int = 0
     }
 
     @State private var eventDrag: EventDrag?
@@ -452,7 +454,7 @@ struct CalendarView: View {
                 HStack(alignment: .top, spacing: 0) {
                     hourGutter
                     ForEach(days, id: \.self) { day in
-                        timeColumn(day)
+                        timeColumn(day, days: days)
                     }
                 }
             }
@@ -580,7 +582,7 @@ struct CalendarView: View {
         return "\(display) \(suffix)"
     }
 
-    private func timeColumn(_ day: Date) -> some View {
+    private func timeColumn(_ day: Date, days: [Date]) -> some View {
         let events = store.timedEventsOn(day)
         let isToday = calendar.isDateInToday(day)
 
@@ -600,9 +602,11 @@ struct CalendarView: View {
             // one underneath is never hidden by the one on top.
             GeometryReader { geo in
                 let width = geo.size.width
+                let dayIndex = days.firstIndex(of: day) ?? 0
                 ForEach(placedEvents(events)) { placed in
                     let columnWidth = width / CGFloat(placed.columns)
-                    eventBlock(placed.card, on: day)
+                    eventBlock(placed.card, on: day,
+                               dayIndex: dayIndex, dayCount: days.count, dayWidth: width)
                         .frame(width: max(44, columnWidth - 2))
                         .offset(x: columnWidth * CGFloat(placed.column) + 1,
                                 y: offsetY(placed.card.start, on: day))
@@ -620,6 +624,9 @@ struct CalendarView: View {
         }
         .background(isToday ? Color.accentColor.opacity(0.03) : Color.clear)
         .frame(maxWidth: .infinity)
+        // A block dragged into the next day must draw above that column, otherwise
+        // it slides underneath the neighbour's blocks.
+        .zIndex(events.contains(where: { $0.id == eventDrag?.id }) ? 1 : 0)
         // Double-click on empty grid, like Calendar.app: snap to the quarter hour
         // under the pointer. Blocks sit in an overlay, so they still take their
         // own double-click and this never fires underneath them.
@@ -670,12 +677,24 @@ struct CalendarView: View {
 
     // MARK: - Dragging appointments
 
-    private func liveDragOffset(for event: EventCard) -> CGFloat {
-        guard let drag = eventDrag, drag.id == event.id else { return 0 }
-        return drag.delta
+    /// Which day column the pointer is over, expressed as a shift from the
+    /// column this block started in. Clamped so a drag past the last day stops
+    /// there instead of wrapping.
+    private func columnShift(for translationWidth: CGFloat,
+                             dayIndex: Int, dayCount: Int, dayWidth: CGFloat) -> Int {
+        guard dayCount > 1, dayWidth > 1 else { return 0 }
+        let crossed = Int((translationWidth / dayWidth).rounded())
+        let target = min(max(dayIndex + crossed, 0), dayCount - 1)
+        return target - dayIndex
     }
 
-    private func eventResizeHandle(_ event: EventCard, mode: EventDragMode) -> some View {
+    private func liveDragOffset(for event: EventCard, dayWidth: CGFloat) -> CGSize {
+        guard let drag = eventDrag, drag.id == event.id else { return .zero }
+        return CGSize(width: CGFloat(drag.dayShift) * dayWidth, height: drag.delta)
+    }
+
+    private func eventResizeHandle(_ event: EventCard, on day: Date,
+                                   mode: EventDragMode) -> some View {
         Rectangle()
             .fill(Color.white.opacity(0.02))
             .frame(height: 7)
@@ -688,24 +707,33 @@ struct CalendarView: View {
                                               delta: value.translation.height)
                     }
                     .onEnded { value in
-                        commitEventDrag(event, mode: mode, delta: value.translation.height)
+                        commitEventDrag(event, on: day, mode: mode,
+                                        delta: value.translation.height, dayShift: 0)
                     }
             )
     }
 
-    /// Applies the drag once, on release: snapped to 15 minutes, clamped inside the
-    /// visible day, and never shorter than 15 minutes.
-    private func commitEventDrag(_ event: EventCard, mode: EventDragMode, delta: CGFloat) {
+    /// Applies the drag once, on release: snapped to 15 minutes, moved to whichever
+    /// day column the pointer finished over, clamped inside the visible hours, and
+    /// never shorter than 15 minutes.
+    private func commitEventDrag(_ event: EventCard, on day: Date,
+                                 mode: EventDragMode,
+                                 delta: CGFloat, dayShift: Int) {
         defer { eventDrag = nil }
-        guard event.isEditable, abs(delta) > 2 else { return }
+        guard event.isEditable else { return }
+
+        let calendar = Calendar.current
+        // Work on the destination day, keeping the event's own time of day.
+        let targetDay = calendar.date(byAdding: .day, value: dayShift, to: day) ?? day
+        let timeParts = calendar.dateComponents([.hour, .minute], from: event.start)
+        var start = calendar.date(bySettingHour: timeParts.hour ?? 9,
+                                  minute: timeParts.minute ?? 0,
+                                  second: 0, of: targetDay) ?? event.start
+        var end = start.addingTimeInterval(event.end.timeIntervalSince(event.start))
 
         let minutes = Double(delta) * 60.0 / rowHeight
         let snapped = (minutes / 15).rounded() * 15
-        guard snapped != 0 else { return }
         let shift = snapped * 60
-
-        var start = event.start
-        var end = event.end
         switch mode {
         case .move:
             start = start.addingTimeInterval(shift)
@@ -716,11 +744,9 @@ struct CalendarView: View {
             end = max(end.addingTimeInterval(shift), start.addingTimeInterval(15 * 60))
         }
 
-        // Keep the block inside the grid it was dragged in: a move that pushed the
-        // appointment past the visible hours would make it vanish from this column.
-        let calendar = Calendar.current
-        if let gridStart = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: event.start),
-           let gridEnd = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: event.start) {
+        // Keep the block inside the hours this grid shows on the destination day.
+        if let gridStart = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: targetDay),
+           let gridEnd = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: targetDay) {
             let duration = end.timeIntervalSince(start)
             if start < gridStart {
                 start = gridStart
@@ -732,6 +758,8 @@ struct CalendarView: View {
             }
         }
 
+        // A pure sideways drag with no time change still deserves a save.
+        guard abs(delta) > 2 || dayShift != 0 || mode != .move || start != event.start else { return }
         store.reschedule(event, start: start, end: end)
     }
 
@@ -809,7 +837,8 @@ struct CalendarView: View {
         store.beginNewEvent(start: start, end: end)
     }
 
-    private func eventBlock(_ event: EventCard, on day: Date) -> some View {
+    private func eventBlock(_ event: EventCard, on day: Date,
+                            dayIndex: Int, dayCount: Int, dayWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(event.title)
                 .font(.system(size: 10, weight: .semibold))
@@ -829,21 +858,29 @@ struct CalendarView: View {
                 .fill(event.color.opacity(0.88))
         )
         .padding(.horizontal, 2)
-        .offset(y: liveDragOffset(for: event))
+        .offset(liveDragOffset(for: event, dayWidth: dayWidth))
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { store.beginEditing(event) }
         .highPriorityGesture(
             DragGesture(minimumDistance: 3)
                 .onChanged { value in
                     guard event.isEditable else { return }
-                    eventDrag = EventDrag(id: event.id, mode: .move, delta: value.translation.height)
+                    let shift = columnShift(for: value.translation.width,
+                                            dayIndex: dayIndex, dayCount: dayCount,
+                                            dayWidth: dayWidth)
+                    eventDrag = EventDrag(id: event.id, mode: .move,
+                                          delta: value.translation.height, dayShift: shift)
                 }
                 .onEnded { value in
-                    commitEventDrag(event, mode: .move, delta: value.translation.height)
+                    let shift = columnShift(for: value.translation.width,
+                                            dayIndex: dayIndex, dayCount: dayCount,
+                                            dayWidth: dayWidth)
+                    commitEventDrag(event, on: day, mode: .move,
+                                    delta: value.translation.height, dayShift: shift)
                 }
         )
-        .overlay(alignment: .top) { eventResizeHandle(event, mode: .top) }
-        .overlay(alignment: .bottom) { eventResizeHandle(event, mode: .bottom) }
+        .overlay(alignment: .top) { eventResizeHandle(event, on: day, mode: .top) }
+        .overlay(alignment: .bottom) { eventResizeHandle(event, on: day, mode: .bottom) }
         .contextMenu {
             if event.isEditable {
                 Button("Edit event…") { store.beginEditing(event) }
