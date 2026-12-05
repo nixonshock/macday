@@ -21,14 +21,6 @@ final class StatusBarController: NSObject, ObservableObject, NSPopoverDelegate {
     private var enabled: Bool { UserDefaults.standard.object(forKey: "menuBarEnabled") as? Bool ?? true }
     private var showsTitle: Bool { UserDefaults.standard.object(forKey: "menuBarShowsTitle") as? Bool ?? true }
     private var showsTime: Bool { UserDefaults.standard.object(forKey: "menuBarShowsTime") as? Bool ?? true }
-    /// Long titles can slide through the item instead of being cut at `maxLength`.
-    private var scrollsTitle: Bool { UserDefaults.standard.object(forKey: "menuBarScrollsTitle") as? Bool ?? true }
-
-    private var scrollTimer: Timer?
-    private var scrollOffset = 0
-    private var scrollTitle = ""
-    private var scrollPrefix = "  "
-
 
     /// Menu bar real estate is shared, so titles are clipped to a length the
     /// user picks. 6…60 keeps it from becoming either a dot or a wall of text.
@@ -111,70 +103,19 @@ final class StatusBarController: NSObject, ObservableObject, NSPopoverDelegate {
                                accessibilityDescription: "MacDay")
         button.image?.isTemplate = true
         if showsTitle, let focus {
-            let prefix = (showsTime && !focus.detail.isEmpty) ? "  \(focus.detail) " : "  "
-            if scrollsTitle, focus.title.count > maxLength {
-                startScrolling(title: focus.title, prefix: prefix)
+            let limit = maxLength
+            let title = focus.title.count > limit
+                ? String(focus.title.prefix(max(limit - 1, 1))) + "…"
+                : focus.title
+            if showsTime, !focus.detail.isEmpty {
+                button.title = "  \(focus.detail) \(title)"
             } else {
-                stopScrolling()
-                button.title = prefix + clipped(focus.title)
+                button.title = "  " + title
             }
         } else {
-            stopScrolling()
             button.title = ""
         }
         button.toolTip = focus.map { $0.detail.isEmpty ? $0.title : "\($0.detail) \($0.title)" }
-    }
-
-    // MARK: - Scrolling title
-
-    private func clipped(_ title: String) -> String {
-        let limit = maxLength
-        guard title.count > limit else { return title }
-        return String(title.prefix(max(limit - 1, 1))) + "…"
-    }
-
-    /// Slides the whole title through the item, wrapping around. The window is
-    /// exactly `maxLength` characters, so the item never resizes — a growing and
-    /// shrinking menu bar item is far more distracting than the movement itself.
-    private func startScrolling(title: String, prefix: String) {
-        scrollTitle = title
-        scrollPrefix = prefix
-        if scrollTimer == nil {
-            let timer = Timer(timeInterval: 0.32, repeats: true) { [weak self] _ in
-                self?.scrollTick()
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            scrollTimer = timer
-        }
-        scrollTick()
-    }
-
-    private func scrollTick() {
-        guard let button = item?.button else { stopScrolling(); return }
-        let limit = maxLength
-        // A gap and a dot separate the end from the beginning once it wraps.
-        let tape = Array(scrollTitle + "   ·   ")
-        guard tape.count > limit else {
-            stopScrolling()
-            button.title = scrollPrefix + scrollTitle
-            return
-        }
-        let start = scrollOffset % tape.count
-        var window = ""
-        window.reserveCapacity(limit)
-        for index in 0..<limit {
-            window.append(tape[(start + index) % tape.count])
-        }
-        button.title = scrollPrefix + window
-        scrollOffset = (start + 1) % tape.count
-    }
-
-    private func stopScrolling() {
-        scrollOffset = 0
-        if let scrollTimer {
-            scrollTimer.invalidate()
-            self.scrollTimer = nil
-        }
     }
 
     // MARK: - Outside clicks

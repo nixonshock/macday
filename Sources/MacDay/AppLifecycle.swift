@@ -125,7 +125,6 @@ struct PreferencesView: View {
     @AppStorage("menuBarShowsTitle") private var menuBarShowsTitle = true
     @AppStorage("menuBarShowsTime") private var menuBarShowsTime = true
     @AppStorage("menuBarMaxLength") private var menuBarMaxLength = 20
-    @AppStorage("menuBarScrollsTitle") private var menuBarScrollsTitle = true
     @AppStorage("menuBarContent") private var menuBarContent = "auto"
     @AppStorage("menuBarIncludeAllDay") private var menuBarIncludeAllDay = false
 
@@ -172,13 +171,6 @@ struct PreferencesView: View {
                         }
                     }
                     .disabled(!menuBarShowsTitle)
-
-                    // Directly after the length, because the two only make sense
-                    // together: scrolling is what happens when the title is longer
-                    // than the length above.
-                    Toggle("Scroll long titles", isOn: $menuBarScrollsTitle)
-                        .disabled(!menuBarShowsTitle)
-                        .help("Slide a long title through the menu bar instead of cutting it off with an ellipsis")
 
                     Picker("Show", selection: $menuBarContent) {
                         Text("Next appointment, else reminder").tag("auto")
@@ -231,7 +223,6 @@ struct PreferencesView: View {
         .onChange(of: menuBarShowsTime) { _ in StatusBarController.shared.refresh() }
         .onChange(of: menuBarShowsTitle) { _ in StatusBarController.shared.refresh() }
         .onChange(of: menuBarMaxLength) { _ in StatusBarController.shared.refresh() }
-        .onChange(of: menuBarScrollsTitle) { _ in StatusBarController.shared.refresh() }
         .onChange(of: menuBarContent) { _ in StatusBarController.shared.refresh() }
         .onChange(of: menuBarIncludeAllDay) { _ in StatusBarController.shared.refresh() }
     }
