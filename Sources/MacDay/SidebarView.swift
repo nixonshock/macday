@@ -233,7 +233,7 @@ struct SidebarView: View {
             Divider()
             Button("Save current view into “\(preset.name)”") { store.updatePreset(preset.id) }
             Divider()
-            Button("Delete Preset", role: .destructive) { store.deletePreset(preset.id) }
+            Button("Delete Preset", role: .destructive) { store.requestDeletePreset(preset) }
         }
     }
 

@@ -117,6 +117,17 @@ struct RootView: View {
         // No window-toolbar material: on macOS 26 every toolbar item is drawn
         // inside a glass capsule, which turned the flat title into one big pill.
         .toolbarBackground(.hidden, for: .windowToolbar)
+        // Deleting a preset is one click away in two menus, so it asks once, here,
+        // where the sheet is attached to the window rather than to a menu.
+        .alert("Delete preset?", isPresented: Binding(
+            get: { store.presetPendingDeletion != nil },
+            set: { if !$0 { store.presetPendingDeletion = nil } }
+        ), presenting: store.presetPendingDeletion) { preset in
+            Button("Delete", role: .destructive) { store.confirmDeletePreset() }
+            Button("Cancel", role: .cancel) { store.presetPendingDeletion = nil }
+        } message: { preset in
+            Text("“\(preset.name)” will be removed. Your tasks and calendars are not touched.")
+        }
         .alert("Something went wrong", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }

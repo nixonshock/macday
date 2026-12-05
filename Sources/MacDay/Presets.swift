@@ -51,7 +51,7 @@ struct PresetsMenu: View {
                 Divider()
                 Menu("Delete Preset") {
                     ForEach(store.presets) { preset in
-                        Button(preset.name, role: .destructive) { store.deletePreset(preset.id) }
+                        Button(preset.name, role: .destructive) { store.requestDeletePreset(preset) }
                     }
                 }
             }

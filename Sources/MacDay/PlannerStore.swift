@@ -41,6 +41,9 @@ final class PlannerStore: ObservableObject {
     /// Named view presets — see Presets.swift for what a snapshot holds.
     @Published private(set) var presets: [ViewPreset] = []
     @Published private(set) var activePresetID: UUID?
+    /// Set when the user asks to delete a preset; the UI shows one confirmation
+    /// for it. Deletion itself never happens straight from a menu item.
+    @Published var presetPendingDeletion: ViewPreset?
 
     /// Sidebar section disclosure.
     @Published var listsExpanded = true
@@ -326,6 +329,15 @@ final class PlannerStore: ObservableObject {
         presets[index] = preset
         activePresetID = id
         persistPresets()
+    }
+
+    func requestDeletePreset(_ preset: ViewPreset) {
+        presetPendingDeletion = preset
+    }
+
+    func confirmDeletePreset() {
+        if let preset = presetPendingDeletion { deletePreset(preset.id) }
+        presetPendingDeletion = nil
     }
 
     func deletePreset(_ id: UUID) {
