@@ -31,6 +31,10 @@ enum CalendarScale: String, CaseIterable, Identifiable {
 /// Month grid, week time grid, single-day time grid, and agenda — one header,
 /// four bodies. Scale is remembered between launches.
 struct CalendarView: View {
+    /// Live drag on the time grid: the ghost block and, on release, the new event.
+    @State private var dragDay: Date?
+    @State private var dragFromY: CGFloat?
+    @State private var dragToY: CGFloat?
     @EnvironmentObject var store: PlannerStore
 
     private var calendar: Calendar { Calendar.current }
@@ -335,6 +339,26 @@ struct CalendarView: View {
             RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .fill(item.color.opacity(0.85))
         )
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            if item.isTask {
+                store.openInspector(item.id)
+            } else if let card = store.eventCard(withID: item.id) {
+                store.beginEditing(card)
+            }
+        }
+        .contextMenu {
+            if item.isTask {
+                Button("Mark Complete") { store.complete(item.id) }
+                Button("Edit…") { store.openInspector(item.id) }
+                Divider()
+                Button("Delete", role: .destructive) { store.delete(item.id) }
+            } else if let card = store.eventCard(withID: item.id) {
+                Button("Edit event…") { store.beginEditing(card) }
+                Divider()
+                Button("Delete Event", role: .destructive) { store.delete(card) }
+            }
+        }
     }
 
     private func numberColor(inMonth: Bool, isToday: Bool) -> Color {
@@ -477,6 +501,15 @@ struct CalendarView: View {
                     }
                     ForEach(untimed) { task in
                         stripChip(task.title, color: task.listColor, icon: "checklist")
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) { store.openInspector(task.id) }
+                            .contextMenu {
+                                Button("Mark Complete") { store.complete(task.id) }
+                                Button("Edit…") { store.openInspector(task.id) }
+                                Divider()
+                                Button("Delete", role: .destructive) { store.delete(task.id) }
+                            }
+                            .help("Double-click to edit")
                     }
                     if allDay.isEmpty && untimed.isEmpty {
                         Color.clear.frame(height: 4)
@@ -564,15 +597,70 @@ struct CalendarView: View {
         // under the pointer. Blocks sit in an overlay, so they still take their
         // own double-click and this never fires underneath them.
         .contentShape(Rectangle())
-        .gesture(
+        .simultaneousGesture(
             SpatialTapGesture(count: 2).onEnded { value in
-                let raw = Double(startHour * 60) + Double(value.location.y / rowHeight) * 60
-                let snapped = max(0, (Int(raw) / 15) * 15)
-                guard let midnight = calendar.date(bySettingHour: 0, minute: 0, second: 0, of: day),
-                      let start = calendar.date(byAdding: .minute, value: snapped, to: midnight) else { return }
-                store.beginNewEvent(start: start)
+                let minutes = snapDown(minutesAt(value.location.y))
+                createEvent(on: day, from: minutes, to: minutes + 30)
             }
         )
+        .gesture(
+            DragGesture(minimumDistance: 6)
+                .onChanged { value in
+                    dragDay = day
+                    dragFromY = value.startLocation.y
+                    dragToY = value.location.y
+                }
+                .onEnded { value in
+                    defer {
+                        dragDay = nil
+                        dragFromY = nil
+                        dragToY = nil
+                    }
+                    // Snap to the half hour in both directions, never shorter than 30 min,
+                    // so the dialog always opens on a sane range.
+                    let from = snapDown(minutesAt(min(value.startLocation.y, value.location.y)))
+                    let to = max(from + 30, snapUp(minutesAt(max(value.startLocation.y, value.location.y))))
+                    createEvent(on: day, from: from, to: to)
+                }
+        )
+        .overlay(alignment: .topLeading) {
+            if dragDay == day, let a = dragFromY, let b = dragToY {
+                let top = min(a, b)
+                let height = max(22, abs(b - a))
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.25))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(0.6))
+                    )
+                    .frame(height: height)
+                    .padding(.horizontal, 2)
+                    .offset(y: top)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    // MARK: - Grid maths
+
+    private func minutesAt(_ y: CGFloat) -> Double {
+        Double(startHour * 60) + Double(y / rowHeight) * 60
+    }
+
+    private func snapDown(_ minutes: Double) -> Int {
+        max(0, (Int(minutes) / 30) * 30)
+    }
+
+    private func snapUp(_ minutes: Double) -> Int {
+        max(0, ((Int(minutes) + 29) / 30) * 30)
+    }
+
+    /// Pre-populates the editor with the dragged range so the dialog opens filled in.
+    private func createEvent(on day: Date, from startMinutes: Int, to endMinutes: Int) {
+        guard let midnight = calendar.date(bySettingHour: 0, minute: 0, second: 0, of: day),
+              let start = calendar.date(byAdding: .minute, value: startMinutes, to: midnight),
+              let end = calendar.date(byAdding: .minute, value: endMinutes, to: midnight) else { return }
+        store.beginNewEvent(start: start, end: end)
     }
 
     private func eventBlock(_ event: EventCard, on day: Date) -> some View {
@@ -651,7 +739,13 @@ struct CalendarView: View {
         )
         .padding(.horizontal, 2)
         .onTapGesture(count: 2) { store.openInspector(task.id) }
-        .help(task.title + " · " + (task.due?.formatted(date: .omitted, time: .shortened) ?? ""))
+        .contextMenu {
+            Button("Mark Complete") { store.complete(task.id) }
+            Button("Edit…") { store.openInspector(task.id) }
+            Divider()
+            Button("Delete", role: .destructive) { store.delete(task.id) }
+        }
+        .help(task.title + " · " + (task.due?.formatted(date: .omitted, time: .shortened) ?? "") + " · double-click to edit")
     }
 
     private func blockHeight(_ event: EventCard) -> CGFloat {
@@ -698,6 +792,12 @@ struct CalendarView: View {
             }
             ForEach(tasks) { task in
                 TaskCardView(task: task, column: store.column(for: task), showsDate: false)
+                    .contextMenu {
+                        Button("Mark Complete") { store.complete(task.id) }
+                        Button("Edit…") { store.openInspector(task.id) }
+                        Divider()
+                        Button("Delete", role: .destructive) { store.delete(task.id) }
+                    }
             }
             if events.isEmpty && tasks.isEmpty {
                 Text("Nothing scheduled.")

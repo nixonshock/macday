@@ -1057,6 +1057,12 @@ extension PlannerStore {
         }
     }
 
+    /// Resolve a card from an identifier, for views that only stored the id.
+    func eventCard(withID id: String) -> EventCard? {
+        guard let event = liveEvent(id) else { return nil }
+        return EventCard(event: event)
+    }
+
     /// Open the editor for a card the calendar just rendered.
     func beginEditing(_ card: EventCard) {
         guard let event = liveEvent(card.eventID) else {
