@@ -68,7 +68,7 @@ struct SidebarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     groupHeader("Smart lists", expanded: true, toggle: nil)
                     row(.myDay)
                     row(.next5Days)
@@ -137,7 +137,7 @@ struct SidebarView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
             }
             Spacer(minLength: 0)
         }
@@ -194,9 +194,9 @@ struct SidebarView: View {
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 9)
-        .padding(.top, 14)
-        .padding(.bottom, 3)
+        .padding(.horizontal, 8)
+        .padding(.top, 10)
+        .padding(.bottom, 2)
         .contentShape(Rectangle())
 
         return Group {
@@ -245,8 +245,8 @@ struct SidebarView: View {
                 }
             }
             .foregroundStyle(selected ? Color.white : Color.primary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
