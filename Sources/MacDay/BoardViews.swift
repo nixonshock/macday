@@ -406,10 +406,13 @@ struct ColumnView: View {
 
 private struct CardBackground: ViewModifier {
     var hovering: Bool = false
+    /// List views pass a denser card: the same row, 8 pt less tall, so a day of
+    /// tasks fits on screen without scrolling.
+    var compact: Bool = false
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, compact ? 12 : 14)
+            .padding(.vertical, compact ? 7 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -424,6 +427,7 @@ struct TaskCardView: View {
     let column: Column
     /// List-style views show the date on today/tomorrow cards too.
     var showsDate: Bool = false
+    var compact: Bool = false
     @EnvironmentObject var store: PlannerStore
 
     @StateObject private var ui = CardUIState()
@@ -440,7 +444,7 @@ struct TaskCardView: View {
             .buttonStyle(.plain)
             .help("Mark as done")
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: compact ? 2 : 5) {
                 if ui.renaming {
                     TextField("Title", text: $ui.draft)
                         .textFieldStyle(.plain)
@@ -508,7 +512,7 @@ struct TaskCardView: View {
             }
             .padding(.top, 4)
         }
-        .modifier(CardBackground(hovering: ui.hovering))
+        .modifier(CardBackground(hovering: ui.hovering, compact: compact))
         .overlay(alignment: .leading) {
             if task.priority != .none {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -640,6 +644,7 @@ struct EventCardView: View {
     @EnvironmentObject var store: PlannerStore
     /// Upcoming shows the day an appointment is on; today/tomorrow do not need it.
     var showsDate: Bool = false
+    var compact: Bool = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -658,7 +663,7 @@ struct EventCardView: View {
             }
             Spacer(minLength: 0)
         }
-        .modifier(CardBackground())
+        .modifier(CardBackground(compact: compact))
         .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: 2)
                 .fill(event.color.opacity(0.8))

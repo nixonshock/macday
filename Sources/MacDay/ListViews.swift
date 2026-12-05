@@ -94,12 +94,13 @@ struct CollectionHeader: View {
 struct TaskSectionsView: View {
     let sections: [TaskSection]
     var showsDate: Bool = true
+    var compact: Bool = false
 
     @EnvironmentObject var store: PlannerStore
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
+            LazyVStack(alignment: .leading, spacing: compact ? 14 : 20) {
                 ForEach(sections) { section in
                     sectionView(section)
                 }
@@ -111,12 +112,12 @@ struct TaskSectionsView: View {
                         .padding(.vertical, 30)
                 }
             }
-            .padding(18)
+            .padding(compact ? 12 : 18)
         }
     }
 
     private func sectionView(_ section: TaskSection) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: compact ? 5 : 9) {
             if section.title != nil || section.subtitle != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if let title = section.title {
@@ -138,7 +139,8 @@ struct TaskSectionsView: View {
             }
 
             ForEach(section.cards) { card in
-                TaskCardView(task: card, column: store.column(for: card), showsDate: showsDate)
+                TaskCardView(task: card, column: store.column(for: card),
+                             showsDate: showsDate, compact: compact)
             }
 
             if section.cards.isEmpty && section.add == nil {
@@ -175,15 +177,15 @@ struct MyDayView: View {
 
         return VStack(spacing: 0) {
             if !events.isEmpty {
-                VStack(spacing: 8) {
+                VStack(spacing: 5) {
                     ForEach(events) { event in
-                        EventCardView(event: event)
+                        EventCardView(event: event, compact: true)
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 12)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
             }
-            TaskSectionsView(sections: [section], showsDate: false)
+            TaskSectionsView(sections: [section], showsDate: false, compact: true)
         }
     }
 }
