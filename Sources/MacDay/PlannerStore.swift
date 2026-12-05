@@ -38,6 +38,10 @@ final class PlannerStore: ObservableObject {
     @Published private(set) var windowEvents: [EventCard] = []
     /// Calendar timeframe (month / week / day / agenda), remembered between launches.
     @Published var calendarScale: CalendarScale = .week
+    /// Named view presets — see Presets.swift for what a snapshot holds.
+    @Published private(set) var presets: [ViewPreset] = []
+    @Published private(set) var activePresetID: UUID?
+
     /// Sidebar section disclosure.
     @Published var listsExpanded = true
     @Published var tagsExpanded = true
@@ -80,6 +84,8 @@ final class PlannerStore: ObservableObject {
 
     private static let selectionKey = "sidebarSelection"
     private static let hiddenCalendarsKey = "hiddenCalendarIDs"
+    private static let presetsKey = "viewPresets"
+    private static let activePresetKey = "activePresetID"
     private static let calendarsExpandedKey = "calendarsSectionExpanded"
     private static let showRemindersKey = "showRemindersSection"
     private static let showCalendarsKey = "showCalendarsSection"
@@ -121,6 +127,11 @@ final class PlannerStore: ObservableObject {
         if defaults.object(forKey: Self.showCalendarsKey) != nil {
             showCalendars = defaults.bool(forKey: Self.showCalendarsKey)
         }
+        if let data = defaults.data(forKey: Self.presetsKey),
+           let saved = try? JSONDecoder().decode([ViewPreset].self, from: data) {
+            presets = saved
+        }
+        activePresetID = defaults.string(forKey: Self.activePresetKey).flatMap(UUID.init(uuidString:))
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: .EKEventStoreChanged, object: eventStore, queue: .main) { [weak self] _ in
@@ -248,6 +259,91 @@ final class PlannerStore: ObservableObject {
 
     private func persistHiddenCalendars() {
         UserDefaults.standard.set(Array(hiddenCalendarIDs), forKey: Self.hiddenCalendarsKey)
+    }
+
+    // MARK: - Presets
+
+    /// What the current screen amounts to: list, calendar scale, the three
+    /// filters, and which calendars are unticked in the sidebar.
+    var currentPresetSnapshot: ViewPreset {
+        ViewPreset(name: "",
+                   selectionID: selection.id,
+                   scale: calendarScale.rawValue,
+                   showReminders: showReminders,
+                   showCalendars: showCalendars,
+                   flaggedOnly: flaggedOnly,
+                   hiddenCalendarIDs: Array(hiddenCalendarIDs).sorted())
+    }
+
+    func createPreset(named name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var preset = currentPresetSnapshot
+        preset.name = trimmed
+        presets.append(preset)
+        activePresetID = preset.id
+        persistPresets()
+    }
+
+    /// Overwrites the selected preset, keeping its name and id.
+    func updateActivePreset() {
+        guard let id = activePresetID,
+              let index = presets.firstIndex(where: { $0.id == id }) else { return }
+        var preset = currentPresetSnapshot
+        preset.id = id
+        preset.name = presets[index].name
+        presets[index] = preset
+        persistPresets()
+    }
+
+    func deletePreset(_ id: UUID) {
+        presets.removeAll { $0.id == id }
+        if activePresetID == id { activePresetID = nil }
+        persistPresets()
+    }
+
+    /// Restores the saved list, scale, filters and hidden calendars.
+    func applyPreset(_ preset: ViewPreset) {
+        select(SidebarItem(id: preset.selectionID))
+        if let scale = CalendarScale(rawValue: preset.scale) { selectScale(scale) }
+        showReminders = preset.showReminders
+        showCalendars = preset.showCalendars
+        flaggedOnly = preset.flaggedOnly
+        // A stale calendar id in a preset must never blank the calendar: unknown
+        // ids are simply not hidden, because only ids still in the sidebar matter.
+        let known = Set(calendars.map(\.id))
+        hiddenCalendarIDs = known.isEmpty
+            ? Set(preset.hiddenCalendarIDs)
+            : Set(preset.hiddenCalendarIDs).intersection(known)
+        persistHiddenCalendars()
+        activePresetID = preset.id
+        persistPresets()
+    }
+
+    /// One line for the menu: where the preset goes and what it switches on.
+    func summary(for preset: ViewPreset) -> String {
+        var parts = [title(for: SidebarItem(id: preset.selectionID))]
+        if preset.selectionID == "calendar" {
+            parts.append(CalendarScale(rawValue: preset.scale)?.title ?? "Week")
+        }
+        if !preset.showReminders && !preset.showCalendars {
+            parts.append("nothing visible")
+        } else if !preset.showReminders {
+            parts.append("calendars only")
+        } else if !preset.showCalendars {
+            parts.append("reminders only")
+        }
+        if preset.flaggedOnly { parts.append("flagged") }
+        if !preset.hiddenCalendarIDs.isEmpty { parts.append("\(preset.hiddenCalendarIDs.count) hidden") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func persistPresets() {
+        let defaults = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(presets) {
+            defaults.set(data, forKey: Self.presetsKey)
+        }
+        defaults.set(activePresetID?.uuidString, forKey: Self.activePresetKey)
     }
 
     /// Grouped by account, for the sidebar.

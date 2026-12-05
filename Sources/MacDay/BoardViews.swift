@@ -107,6 +107,8 @@ struct RootView: View {
                                help: "Show or hide calendar events")
                     FilterChip(title: "Flagged", tint: .orange, isOn: $store.flaggedOnly,
                                help: "Only show tasks flagged as important")
+
+                    PresetsMenu()
                 }
                 .fixedSize()
                 .padding(.horizontal, 10)
