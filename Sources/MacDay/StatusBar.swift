@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 
 /// Owns the menu-bar item.
 ///
@@ -15,6 +16,7 @@ final class StatusBarController: NSObject, ObservableObject, NSPopoverDelegate {
     private weak var store: PlannerStore?
     private var localMonitor: Any?
     private var globalMonitor: Any?
+    private var storeObserver: AnyCancellable?
 
     private var enabled: Bool { UserDefaults.standard.object(forKey: "menuBarEnabled") as? Bool ?? true }
     private var showsTitle: Bool { UserDefaults.standard.object(forKey: "menuBarShowsTitle") as? Bool ?? true }
@@ -39,12 +41,28 @@ final class StatusBarController: NSObject, ObservableObject, NSPopoverDelegate {
         NotificationCenter.default.addObserver(forName: .macDayCloseMenuPanel, object: nil, queue: .main) { [weak self] _ in
             self?.popover.performClose(nil)
         }
+        // EventKit loads asynchronously after launch, so a single refresh here
+        // would draw an empty item and leave it empty until the next tick. Follow
+        // the store instead, and tick the clock as a backstop.
+        storeObserver = store.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.refreshTitle() }
+            }
+
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             self?.refreshTitle()
         }
         RunLoop.main.add(timer, forMode: .common)
         ticker = timer
         refresh()
+
+        // First paint is usually before the first fetch returns.
+        for delay in [1.5, 4.0, 9.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.refreshTitle()
+            }
+        }
     }
 
     /// Re-reads the settings: installs or removes the item, then updates its text.
