@@ -53,7 +53,10 @@ jobs:
           # and backwards.
           brew install create-dmg >/dev/null 2>&1 || echo "create-dmg unavailable, will use hdiutil"
           rm -f MacDay.dmg
-          if command -v create-dmg >/dev/null 2>&1 && create-dmg \
+          # --no-internet-enable: create-dmg still tries the removed hdiutil
+          # "internet-enable" step and exits non-zero on modern macOS even though the
+          # image was built. Judge success by the file, not the exit code.
+          command -v create-dmg >/dev/null 2>&1 && create-dmg \
             --volname "MacDay" \
             --volicon "Support/AppIcon.icns" \
             --background "Support/dmg-background.png" \
@@ -63,9 +66,10 @@ jobs:
             --icon "MacDay.app" 170 230 \
             --hide-extension "MacDay.app" \
             --app-drop-link 490 230 \
-            "MacDay.dmg" "build/MacDay.app" ; then
-            echo "create-dmg failed — falling back to a plain image"
-            rm -f MacDay.dmg
+            --no-internet-enable \
+            "MacDay.dmg" "build/MacDay.app" || echo "create-dmg exited non-zero (expected on macOS 11+)"
+          if [ ! -f MacDay.dmg ]; then
+            echo "create-dmg produced nothing — falling back to a plain image"
             STAGE="build/dmg"
             rm -rf "$STAGE"; mkdir -p "$STAGE"
             cp -R build/MacDay.app "$STAGE/"
