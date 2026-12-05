@@ -139,6 +139,11 @@ struct SidebarView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
             }
+            // The window's toolbar overlays this pane, so without a top inset the
+            // scrolled rows slide under the red/yellow/green buttons. Padding plus
+            // clipping keeps them out of that strip instead of merely faint.
+            .padding(.top, 30)
+            .clipped()
             Spacer(minLength: 0)
         }
         .frame(width: 208)
