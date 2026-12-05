@@ -13,6 +13,9 @@ final class EventDraft: ObservableObject, Identifiable {
     let eventID: String
     let isEditable: Bool
     let isRecurring: Bool
+    /// Nothing is written to EventKit until a new event is saved, so a cancelled
+    /// "new event" leaves no trace — same contract as editing.
+    let isNew: Bool
 
     @Published var title: String
     @Published var start: Date
@@ -23,6 +26,7 @@ final class EventDraft: ObservableObject, Identifiable {
     @Published var calendarID: String
 
     init(event: EKEvent) {
+        isNew = false
         eventID = event.eventIdentifier ?? ""
         isEditable = event.calendar?.allowsContentModifications ?? false
         isRecurring = (event.hasRecurrenceRules)
@@ -33,6 +37,20 @@ final class EventDraft: ObservableObject, Identifiable {
         location = event.location ?? ""
         notes = event.notes ?? ""
         calendarID = event.calendar?.calendarIdentifier ?? ""
+    }
+
+    init(newStart: Date, newEnd: Date, calendarID: String, isAllDay: Bool = false) {
+        isNew = true
+        eventID = ""
+        isEditable = true
+        isRecurring = false
+        title = ""
+        start = newStart
+        end = newEnd
+        self.isAllDay = isAllDay
+        location = ""
+        notes = ""
+        self.calendarID = calendarID
     }
 
     var isValid: Bool {
@@ -146,7 +164,7 @@ struct EventEditorView: View {
             Image(systemName: "calendar")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Text("Edit event")
+            Text(draft.isNew ? "New event" : "Edit event")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
             Spacer()
@@ -162,7 +180,7 @@ struct EventEditorView: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            if draft.isEditable {
+            if draft.isEditable && !draft.isNew {
                 Button(role: .destructive) {
                     store.deleteEditingEvent()
                     dismiss()

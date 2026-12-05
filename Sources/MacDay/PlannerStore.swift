@@ -1016,6 +1016,47 @@ extension PlannerStore {
         return eventStore.calendarItem(withIdentifier: id) as? EKEvent
     }
 
+    /// Default start for a new event: the next quarter hour today, otherwise
+    /// 9:00 on the chosen day. Snapping to the quarter matches Calendar.
+    func defaultEventStart(on day: Date) -> Date {
+        let cal = Calendar.current
+        if cal.isDateInToday(day) {
+            let now = Date()
+            let minutes = cal.component(.minute, from: now)
+            let add = minutes % 15 == 0 ? 0 : 15 - minutes % 15
+            let base = cal.date(bySetting: .second, value: 0, of: now) ?? now
+            return cal.date(byAdding: .minute, value: add, to: base) ?? now
+        }
+        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+    }
+
+    /// Start a brand-new event on a writable calendar. Nothing is written until Save.
+    func beginNewEvent(start: Date, end: Date? = nil, allDay: Bool = false) {
+        guard let calendar = writableEventCalendars.first else {
+            errorMessage = "There is no calendar you can write to. Add one in Calendar, then try again."
+            return
+        }
+        let finish = end ?? start.addingTimeInterval(allDay ? 0 : 3600)
+        eventDraft = EventDraft(newStart: start,
+                                newEnd: allDay ? start.addingTimeInterval(86400) : finish,
+                                calendarID: calendar.calendarIdentifier,
+                                isAllDay: allDay)
+    }
+
+    /// Delete straight from a card, after the sheet-free confirm.
+    func delete(_ card: EventCard) {
+        guard let event = liveEvent(card.eventID) else {
+            errorMessage = "That event no longer exists."
+            return
+        }
+        do {
+            try eventStore.remove(event, span: .thisEvent, commit: true)
+            reload()
+        } catch {
+            errorMessage = "Couldn’t delete the event: \(error.localizedDescription)"
+        }
+    }
+
     /// Open the editor for a card the calendar just rendered.
     func beginEditing(_ card: EventCard) {
         guard let event = liveEvent(card.eventID) else {
@@ -1027,6 +1068,39 @@ extension PlannerStore {
 
     func saveEditingEvent() {
         guard let draft = eventDraft else { return }
+
+        if draft.isNew {
+            guard let calendar = eventStore.calendar(withIdentifier: draft.calendarID),
+                  calendar.allowsContentModifications else {
+                errorMessage = "That calendar is read-only. Pick another one."
+                return
+            }
+            let event = EKEvent(eventStore: eventStore)
+            event.calendar = calendar
+            event.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            event.isAllDay = draft.isAllDay
+            event.startDate = draft.start
+            event.endDate = max(draft.end, draft.start.addingTimeInterval(60))
+            event.location = draft.location.isEmpty ? nil : draft.location
+            event.notes = draft.notes.isEmpty ? nil : draft.notes
+            do {
+                try eventStore.save(event, span: .thisEvent, commit: true)
+                eventDraft = nil
+                reload()
+                if let check = liveEvent(event.eventIdentifier ?? "") {
+                    if check.title != event.title {
+                        errorMessage = "EventKit accepted the event but didn’t keep it — "
+                            + "that calendar may be read-only."
+                    }
+                } else {
+                    errorMessage = "Couldn’t read the new event back — check it in Calendar."
+                }
+            } catch {
+                errorMessage = "Couldn’t create the event: \(error.localizedDescription)"
+            }
+            return
+        }
+
         guard let event = liveEvent(draft.eventID) else {
             errorMessage = "That event no longer exists."
             eventDraft = nil
@@ -1048,6 +1122,7 @@ extension PlannerStore {
             try eventStore.save(event, span: .thisEvent, commit: true)
             eventDraft = nil
             reload()
+            notifyEventChange()
 
             // Prove the write landed instead of assuming it: EventKit answers
             // "successfully" for calendars that silently refuse the change.
@@ -1076,6 +1151,7 @@ extension PlannerStore {
             try eventStore.remove(event, span: .thisEvent, commit: true)
             eventDraft = nil
             reload()
+            notifyEventChange()
         } catch {
             errorMessage = "Couldn’t delete the event: \(error.localizedDescription)"
         }
@@ -1083,6 +1159,14 @@ extension PlannerStore {
 
     func closeEventEditor() {
         eventDraft = nil
+    }
+
+    /// EventKit notifies the store of our own writes too, but only after a delay;
+    /// this refreshes the views immediately so the change is visible at once.
+    private func notifyEventChange() {
+        DispatchQueue.main.async { [weak self] in
+            self?.reload()
+        }
     }
 }
 

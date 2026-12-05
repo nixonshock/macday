@@ -120,6 +120,16 @@ struct RootView: View {
             // the first icon and the last word touch the glass edge.
             ToolbarItem(placement: .automatic) {
                 HStack(spacing: 8) {
+                    if store.selection == .calendar {
+                        Button {
+                            store.beginNewEvent(start: store.defaultEventStart(on: store.selectedDay))
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                        .buttonStyle(.plain)
+                        .help("New event (\u{2325}\u{2318}N)")
+                    }
                     Button {
                         openSettings()
                     } label: {

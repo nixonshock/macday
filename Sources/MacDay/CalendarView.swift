@@ -306,6 +306,9 @@ struct CalendarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("New Event…") { store.beginNewEvent(start: store.defaultEventStart(on: day)) }
+        }
         .help(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
     }
 
@@ -468,6 +471,7 @@ struct CalendarView: View {
                             .contextMenu {
                                 if event.isEditable {
                                     Button("Edit event…") { store.beginEditing(event) }
+                                    Button("Delete Event", role: .destructive) { store.delete(event) }
                                 }
                             }
                     }
@@ -556,6 +560,19 @@ struct CalendarView: View {
         }
         .background(isToday ? Color.accentColor.opacity(0.03) : Color.clear)
         .frame(maxWidth: .infinity)
+        // Double-click on empty grid, like Calendar.app: snap to the quarter hour
+        // under the pointer. Blocks sit in an overlay, so they still take their
+        // own double-click and this never fires underneath them.
+        .contentShape(Rectangle())
+        .gesture(
+            SpatialTapGesture(count: 2).onEnded { value in
+                let raw = Double(startHour * 60) + Double(value.location.y / rowHeight) * 60
+                let snapped = max(0, (Int(raw) / 15) * 15)
+                guard let midnight = calendar.date(bySettingHour: 0, minute: 0, second: 0, of: day),
+                      let start = calendar.date(byAdding: .minute, value: snapped, to: midnight) else { return }
+                store.beginNewEvent(start: start)
+            }
+        )
     }
 
     private func eventBlock(_ event: EventCard, on day: Date) -> some View {
@@ -583,6 +600,8 @@ struct CalendarView: View {
         .contextMenu {
             if event.isEditable {
                 Button("Edit event…") { store.beginEditing(event) }
+                Divider()
+                Button("Delete Event", role: .destructive) { store.delete(event) }
             } else {
                 Text("Read-only calendar")
             }

@@ -45,6 +45,11 @@ struct MacDayApp: App {
                     .disabled(store.reminderAccess != .granted)
             }
             CommandGroup(after: .newItem) {
+                Button("New Event") {
+                    store.beginNewEvent(start: store.defaultEventStart(on: store.selectedDay))
+                }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(store.selection != .calendar)
                 Button("Refresh") { store.refreshAccess() }
                     .keyboardShortcut("r", modifiers: .command)
             }
