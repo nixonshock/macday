@@ -37,47 +37,9 @@ struct RootView: View {
             }
         }
         .background(Color.dynamic(light: 0xFCFAF7, dark: 0x1E1E20))
-        .alert("Something went wrong", isPresented: Binding(
-            get: { store.errorMessage != nil },
-            set: { if !$0 { store.errorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { store.errorMessage = nil }
-        } message: {
-            Text(store.errorMessage ?? "")
-        }
-    }
-
-    private var workspace: some View {
-        HStack(spacing: 0) {
-            if store.sidebarVisible {
-                SidebarView()
-                Divider()
-            }
-            main
-            if let id = store.inspectedTaskID, let task = store.task(id) {
-                Divider()
-                InspectorView(task: task)
-                    .transition(.move(edge: .trailing))
-            }
-        }
-        .animation(.easeInOut(duration: 0.16), value: store.inspectedTaskID)
-        .onExitCommand {
-            if store.inspectedTaskID != nil { store.closeInspector() }
-        }
-        .modifier(KeyboardMonitor())
-    }
-
-    private var main: some View {
-        VStack(spacing: 0) {
-            if !AppInstaller.isInstalled {
-                InstallBanner()
-            }
-            if store.calendarAccess == .denied {
-                calendarBanner
-            }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        // Attached to the whole window, not to the content pane: when the toolbar
+        // belongs to a subview, macOS insets that subview but lets the sidebar run
+        // under the titlebar, so the traffic lights sat on top of the first row.
         .navigationTitle("")
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search tasks and tags")
         .toolbar {
@@ -153,6 +115,47 @@ struct RootView: View {
         // No window-toolbar material: on macOS 26 every toolbar item is drawn
         // inside a glass capsule, which turned the flat title into one big pill.
         .toolbarBackground(.hidden, for: .windowToolbar)
+        .alert("Something went wrong", isPresented: Binding(
+            get: { store.errorMessage != nil },
+            set: { if !$0 { store.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { store.errorMessage = nil }
+        } message: {
+            Text(store.errorMessage ?? "")
+        }
+    }
+
+    private var workspace: some View {
+        HStack(spacing: 0) {
+            if store.sidebarVisible {
+                SidebarView()
+                Divider()
+            }
+            main
+            if let id = store.inspectedTaskID, let task = store.task(id) {
+                Divider()
+                InspectorView(task: task)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .animation(.easeInOut(duration: 0.16), value: store.inspectedTaskID)
+        .onExitCommand {
+            if store.inspectedTaskID != nil { store.closeInspector() }
+        }
+        .modifier(KeyboardMonitor())
+    }
+
+    private var main: some View {
+        VStack(spacing: 0) {
+            if !AppInstaller.isInstalled {
+                InstallBanner()
+            }
+            if store.calendarAccess == .denied {
+                calendarBanner
+            }
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
         .sheet(item: $store.eventDraft) { draft in
             EventEditorView(draft: draft)
                 .environmentObject(store)

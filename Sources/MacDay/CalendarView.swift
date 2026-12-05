@@ -585,9 +585,17 @@ struct CalendarView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            ForEach(events) { event in
-                eventBlock(event, on: day)
-                    .offset(y: offsetY(event.start, on: day))
+            // Overlapping appointments split the column instead of stacking, so the
+            // one underneath is never hidden by the one on top.
+            GeometryReader { geo in
+                let width = geo.size.width
+                ForEach(placedEvents(events)) { placed in
+                    let columnWidth = width / CGFloat(placed.columns)
+                    eventBlock(placed.card, on: day)
+                        .frame(width: max(44, columnWidth - 2))
+                        .offset(x: columnWidth * CGFloat(placed.column) + 1,
+                                y: offsetY(placed.card.start, on: day))
+                }
             }
             ForEach(store.timedTasksOn(day)) { task in
                 taskBlock(task)
@@ -647,6 +655,58 @@ struct CalendarView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    // MARK: - Overlap layout
+
+    private struct PlacedEvent: Identifiable {
+        let card: EventCard
+        let column: Int
+        let columns: Int
+        var id: String { card.id }
+    }
+
+    /// Groups appointments into clusters that touch in time, then gives each cluster
+    /// equal-width columns — greedy packing, so a gap in a column is reused.
+    private func placedEvents(_ events: [EventCard]) -> [PlacedEvent] {
+        let sorted = events.sorted { $0.start < $1.start }
+        var result: [PlacedEvent] = []
+        var cluster: [EventCard] = []
+        var clusterEnd = Date.distantPast
+
+        func flush() {
+            guard !cluster.isEmpty else { return }
+            var columnEnds: [Date] = []
+            var assignment: [(EventCard, Int)] = []
+            for event in cluster {
+                if let index = columnEnds.firstIndex(where: { $0 <= event.start }) {
+                    columnEnds[index] = event.end
+                    assignment.append((event, index))
+                } else {
+                    columnEnds.append(event.end)
+                    assignment.append((event, columnEnds.count - 1))
+                }
+            }
+            let total = max(1, columnEnds.count)
+            for (event, column) in assignment {
+                result.append(PlacedEvent(card: event, column: column, columns: total))
+            }
+            cluster = []
+        }
+
+        for event in sorted {
+            if cluster.isEmpty {
+                clusterEnd = event.end
+            } else if event.start >= clusterEnd {
+                flush()
+                clusterEnd = event.end
+            } else {
+                clusterEnd = max(clusterEnd, event.end)
+            }
+            cluster.append(event)
+        }
+        flush()
+        return result
     }
 
     // MARK: - Grid maths

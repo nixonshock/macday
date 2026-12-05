@@ -46,12 +46,32 @@ jobs:
       - name: Assemble MacDay.dmg
         run: |
           set -euo pipefail
-          STAGE="build/dmg"
-          rm -rf "$STAGE"; mkdir -p "$STAGE"
-          cp -R build/MacDay.app "$STAGE/"
-          # drag-and-drop target: open the dmg, drop the app on Applications
-          ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "MacDay" -srcfolder "$STAGE" -ov -format UDZO MacDay.dmg
+          # create-dmg writes the .DS_Store (window size, icon positions, background
+          # picture) that makes a disk image look like a normal installer: app on the
+          # left, Applications on the right, left-to-right. Plain hdiutil just dumps
+          # both files wherever Finder's defaults put them, which is what looked small
+          # and backwards.
+          brew install create-dmg >/dev/null
+          rm -f MacDay.dmg
+          if ! create-dmg \
+            --volname "MacDay" \
+            --volicon "Support/AppIcon.icns" \
+            --background "Support/dmg-background.png" \
+            --window-pos 200 140 \
+            --window-size 660 420 \
+            --icon-size 128 \
+            --icon "MacDay.app" 170 230 \
+            --hide-extension "MacDay.app" \
+            --app-drop-link 490 230 \
+            "MacDay.dmg" "build/MacDay.app" ; then
+            echo "create-dmg failed — falling back to a plain image"
+            rm -f MacDay.dmg
+            STAGE="build/dmg"
+            rm -rf "$STAGE"; mkdir -p "$STAGE"
+            cp -R build/MacDay.app "$STAGE/"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "MacDay" -srcfolder "$STAGE" -ov -format UDZO MacDay.dmg
+          fi
           ls -lh MacDay.dmg
 
       - name: Upload app bundle
