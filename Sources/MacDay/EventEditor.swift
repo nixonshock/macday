@@ -167,6 +167,11 @@ struct EventEditorView: View {
             Text(draft.isNew ? "New event" : "Edit event")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
+            if draft.isNew {
+                Text(rangeText)
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
             Spacer()
             if !draft.isEditable {
                 Text("Read-only calendar")
@@ -176,6 +181,16 @@ struct EventEditorView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
+    }
+
+    /// What the drag or click actually captured — shown so a wrong time is caught
+    /// before Save rather than after.
+    private var rangeText: String {
+        let day = draft.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        if draft.isAllDay { return "\(day) · all-day" }
+        let from = draft.start.formatted(date: .omitted, time: .shortened)
+        let to = draft.end.formatted(date: .omitted, time: .shortened)
+        return "\(day) · \(from) – \(to)"
     }
 
     private var footer: some View {

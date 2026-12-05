@@ -545,20 +545,28 @@ struct CalendarView: View {
     private var hourGutter: some View {
         VStack(spacing: 0) {
             ForEach(startHour..<endHour, id: \.self) { hour in
-                Text(hourLabel(hour))
-                    .font(.system(size: 9, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: gutter, height: rowHeight, alignment: .topTrailing)
-                    .padding(.trailing, 5)
-                    .offset(y: -5)
+                // Colour.clear + overlay instead of a padded Text: padding applied
+                // outside .frame(width:) widens the column past the 46 pt spacer used
+                // by the day header and the all-day row, which shoved the label into
+                // the grid (the "12 PM outside" look).
+                Color.clear
+                    .frame(width: gutter, height: rowHeight)
+                    .overlay(alignment: .topTrailing) {
+                        Text(hourLabel(hour))
+                            .font(.system(size: 8.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .padding(.trailing, 6)
+                            .offset(y: -5)
+                    }
             }
         }
+        .frame(width: gutter)
     }
 
     private func hourLabel(_ hour: Int) -> String {
         let suffix = hour < 12 ? "AM" : "PM"
         let display = hour % 12 == 0 ? 12 : hour % 12
-        return "\(display)\(suffix)"
+        return "\(display) \(suffix)"
     }
 
     private func timeColumn(_ day: Date) -> some View {

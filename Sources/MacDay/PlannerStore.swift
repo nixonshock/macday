@@ -1097,6 +1097,15 @@ extension PlannerStore {
                     if check.title != event.title {
                         errorMessage = "EventKit accepted the event but didn’t keep it — "
                             + "that calendar may be read-only."
+                    } else if let savedStart = check.startDate,
+                              abs(savedStart.timeIntervalSince(draft.start)) > 60 {
+                        // The event exists but not where it was asked to be: say so
+                        // instead of letting it look like the drag was wrong.
+                        errorMessage = "The calendar stored this event at "
+                            + savedStart.formatted(date: .abbreviated, time: .shortened)
+                            + " instead of "
+                            + draft.start.formatted(date: .abbreviated, time: .shortened)
+                            + " — check the time zone of that calendar."
                     }
                 } else {
                     errorMessage = "Couldn’t read the new event back — check it in Calendar."
