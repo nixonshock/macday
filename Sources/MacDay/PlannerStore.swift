@@ -373,13 +373,20 @@ final class PlannerStore: ObservableObject {
     /// Drag-and-drop reordering in the sidebar. The dropdown iterates the same
     /// array, so both surfaces always agree on the order.
     func movePreset(_ id: UUID, before targetID: UUID) {
-        guard let from = presets.firstIndex(where: { $0.id == id }),
-              let to = presets.firstIndex(where: { $0.id == targetID }),
-              from != to else { return }
+        guard let to = presets.firstIndex(where: { $0.id == targetID }) else { return }
+        movePreset(id, toIndex: to)
+    }
+
+    /// `index` is the position in the *current* array, before the move; the
+    /// insertion point shifts by one when the item came from above it.
+    func movePreset(_ id: UUID, toIndex index: Int) {
+        guard let from = presets.firstIndex(where: { $0.id == id }) else { return }
         var updated = presets
         let moving = updated.remove(at: from)
-        let insertion = from < to ? to - 1 : to
+        var insertion = index
+        if from < index { insertion -= 1 }
         updated.insert(moving, at: max(0, min(insertion, updated.count)))
+        guard updated != presets else { return }
         presets = updated
         persistPresets()
     }

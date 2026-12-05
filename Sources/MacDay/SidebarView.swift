@@ -64,6 +64,10 @@ enum SidebarItem: Hashable, Identifiable {
 
 struct SidebarView: View {
     @EnvironmentObject var store: PlannerStore
+    /// Live drag state for preset reordering — which row is under the pointer and
+    /// whether the preset would land above or below it.
+    @State private var presetDrop: PresetDropTarget?
+    @State private var draggingPresetID: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -195,13 +199,34 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 2)
-        .help(store.summary(for: preset) + " — drag to reorder")
-        .draggable(preset.id.uuidString)
-        .dropDestination(for: String.self) { items, _ in
-            guard let raw = items.first, let moving = UUID(uuidString: raw) else { return false }
-            store.movePreset(moving, before: preset.id)
-            return true
+        .opacity(draggingPresetID == preset.id ? 0.35 : 1)
+        .overlay(alignment: .top) {
+            if presetDrop?.id == preset.id, presetDrop?.above == true {
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .offset(y: -1)
+            }
         }
+        .overlay(alignment: .bottom) {
+            if presetDrop?.id == preset.id, presetDrop?.above == false {
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .offset(y: 1)
+            }
+        }
+        .help(store.summary(for: preset) + " — drag to reorder")
+        .onDrag {
+            draggingPresetID = preset.id
+            return NSItemProvider(object: preset.id.uuidString as NSString)
+        }
+        .onDrop(of: ["public.utf8-plain-text"], delegate: PresetRowDropDelegate(
+            targetID: preset.id,
+            drop: $presetDrop,
+            dragging: $draggingPresetID,
+            store: store
+        ))
         .contextMenu {
             Button("Move Up") { store.movePreset(preset.id, by: -1) }
             Button("Move Down") { store.movePreset(preset.id, by: 1) }

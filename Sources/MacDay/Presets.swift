@@ -75,3 +75,47 @@ struct PresetsMenu: View {
         }
     }
 }
+
+/// Where a dragged preset would land: the row under the pointer, and whether it
+/// goes above or below that row's midpoint. Drives the insertion line.
+struct PresetDropTarget: Equatable {
+    let id: UUID
+    let above: Bool
+}
+
+/// Sidebar rows use this instead of `.dropDestination`, because it gets the
+/// pointer's position inside the row — which is what lets the user see a line
+/// where the preset will land.
+struct PresetRowDropDelegate: DropDelegate {
+    let targetID: UUID
+    @Binding var drop: PresetDropTarget?
+    @Binding var dragging: UUID?
+    let store: PlannerStore
+
+    func dropEntered(info: DropInfo) { update(info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        update(info)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if drop?.id == targetID { drop = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { drop = nil; dragging = nil }
+        guard let moving = dragging, moving != targetID,
+              let target = drop, target.id == targetID,
+              let targetIndex = store.presets.firstIndex(where: { $0.id == targetID })
+        else { return false }
+        store.movePreset(moving, toIndex: target.above ? targetIndex : targetIndex + 1)
+        return true
+    }
+
+    private func update(_ info: DropInfo) {
+        // Rows are ~24 pt tall; the midpoint decides above vs below.
+        let next = PresetDropTarget(id: targetID, above: info.location.y < 13)
+        if drop != next { drop = next }
+    }
+}
