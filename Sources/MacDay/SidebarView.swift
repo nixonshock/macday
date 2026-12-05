@@ -147,7 +147,13 @@ struct SidebarView: View {
             Spacer(minLength: 0)
         }
         .frame(width: 208)
-        .background(Color.dynamic(light: 0xF3EFEA, dark: 0x18181A))
+        // Painted with the top safe area ignored so the sidebar colour runs all the
+        // way to the window edge — without it there is a lighter strip above the
+        // first row where the titlebar shows through.
+        .background(
+            Color.dynamic(light: 0xF3EFEA, dark: 0x18181A)
+                .ignoresSafeArea(.container, edges: .top)
+        )
     }
 
     private func calendarRow(_ calendar: CalendarOption) -> some View {
