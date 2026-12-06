@@ -107,8 +107,6 @@ struct RootView: View {
                                help: "Show or hide calendar events")
                     FilterChip(title: "Flagged", tint: .orange, isOn: $store.flaggedOnly,
                                help: "Only show tasks flagged as important")
-
-                    PresetsMenu()
                 }
                 .fixedSize()
                 .padding(.horizontal, 10)
@@ -119,7 +117,7 @@ struct RootView: View {
         .toolbarBackground(.hidden, for: .windowToolbar)
         // Deleting a preset is one click away in two menus, so it asks once, here,
         // where the sheet is attached to the window rather than to a menu.
-        .alert("Delete preset?", isPresented: Binding(
+        .alert("Delete view?", isPresented: Binding(
             get: { store.presetPendingDeletion != nil },
             set: { if !$0 { store.presetPendingDeletion = nil } }
         ), presenting: store.presetPendingDeletion) { preset in

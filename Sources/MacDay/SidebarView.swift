@@ -68,6 +68,19 @@ struct SidebarView: View {
     /// whether the preset would land above or below it.
     @State private var presetDrop: PresetDropTarget?
     @State private var draggingPresetID: UUID?
+    /// One alert for both naming jobs: creating a view and renaming one.
+    private enum ViewPrompt: Identifiable {
+        case create
+        case rename(ViewPreset)
+        var id: String {
+            switch self {
+            case .create: return "create"
+            case .rename(let preset): return preset.id.uuidString
+            }
+        }
+    }
+    @State private var prompt: ViewPrompt?
+    @State private var promptName = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -79,10 +92,20 @@ struct SidebarView: View {
                     row(.allTasks)
                     row(.calendar)
 
-                    // Presets sit with the smart lists: they are views of the same
-                    // kind, and one click is the whole point of having them.
-                    if !store.presets.isEmpty {
-                        groupHeader("Presets", expanded: true, toggle: nil)
+                    // Views sit with the smart lists: they are the same kind of
+                    // thing. The header is always there, because its + is the only
+                    // way to create one.
+                    groupHeader("Views", expanded: true, toggle: nil, add: {
+                        promptName = ""
+                        prompt = .create
+                    })
+                    if store.presets.isEmpty {
+                        Text("Save this screen as a view")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 2)
+                    } else {
                         ForEach(store.presets) { preset in
                             presetRow(preset)
                         }
@@ -159,6 +182,16 @@ struct SidebarView: View {
             .clipped()
             Spacer(minLength: 0)
         }
+        .alert(promptTitle, isPresented: Binding(
+            get: { prompt != nil },
+            set: { if !$0 { prompt = nil } }
+        )) {
+            TextField("Name", text: $promptName)
+            Button("Cancel", role: .cancel) { prompt = nil }
+            Button("Save") { commitPrompt() }
+        } message: {
+            Text("A view remembers this list, the calendar scale, the filters and which calendars are ticked.")
+        }
         .frame(width: 208)
         // Painted with the top safe area ignored so the sidebar colour runs all the
         // way to the window edge — without it there is a lighter strip above the
@@ -170,71 +203,30 @@ struct SidebarView: View {
     }
 
     private func presetRow(_ preset: ViewPreset) -> some View {
-        let isActive = store.activePresetID == preset.id
-        return Button {
-            store.applyPreset(preset)
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: "square.stack")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 14)
-                Text(preset.name)
-                    .font(.system(size: 13, weight: isActive ? .semibold : .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if isActive {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 3)
-            .padding(.horizontal, 8)
-            .contentShape(Rectangle())
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isActive ? Color.primary.opacity(0.07) : Color.clear)
-            )
+        ViewRow(preset: preset,
+                drop: $presetDrop,
+                dragging: $draggingPresetID,
+                onRename: { target in
+                    promptName = target.name
+                    prompt = .rename(target)
+                })
+    }
+
+    private var promptTitle: String {
+        if case .rename(let preset)? = prompt { return "Rename “\(preset.name)”" }
+        return "New View"
+    }
+
+    private func commitPrompt() {
+        switch prompt {
+        case .create:
+            store.createPreset(named: promptName)
+        case .rename(let preset):
+            store.renamePreset(preset.id, to: promptName)
+        case .none:
+            break
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 2)
-        .opacity(draggingPresetID == preset.id ? 0.35 : 1)
-        .overlay(alignment: .top) {
-            if presetDrop?.id == preset.id, presetDrop?.above == true {
-                Rectangle()
-                    .fill(Color.accentColor)
-                    .frame(height: 2)
-                    .offset(y: -1)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if presetDrop?.id == preset.id, presetDrop?.above == false {
-                Rectangle()
-                    .fill(Color.accentColor)
-                    .frame(height: 2)
-                    .offset(y: 1)
-            }
-        }
-        .help(store.summary(for: preset) + " — drag to reorder")
-        .onDrag {
-            draggingPresetID = preset.id
-            return NSItemProvider(object: preset.id.uuidString as NSString)
-        }
-        .onDrop(of: ["public.utf8-plain-text"], delegate: PresetRowDropDelegate(
-            targetID: preset.id,
-            drop: $presetDrop,
-            dragging: $draggingPresetID,
-            store: store
-        ))
-        .contextMenu {
-            Button("Move Up") { store.movePreset(preset.id, by: -1) }
-            Button("Move Down") { store.movePreset(preset.id, by: 1) }
-            Divider()
-            Button("Save current view into “\(preset.name)”") { store.updatePreset(preset.id) }
-            Divider()
-            Button("Delete Preset", role: .destructive) { store.requestDeletePreset(preset) }
-        }
+        prompt = nil
     }
 
     private func calendarRow(_ calendar: CalendarOption) -> some View {
@@ -271,7 +263,8 @@ struct SidebarView: View {
         .help(visible ? "Hide \(calendar.title)" : "Show \(calendar.title)")
     }
 
-    private func groupHeader(_ text: String, expanded: Bool, toggle: (() -> Void)?) -> some View {
+    private func groupHeader(_ text: String, expanded: Bool, toggle: (() -> Void)?,
+                             add: (() -> Void)? = nil) -> some View {
         let label = HStack(spacing: 4) {
             if toggle != nil {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
@@ -285,6 +278,19 @@ struct SidebarView: View {
                 .tracking(0.7)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
+            if let add {
+                // Lives at the end of the section header, like Finder's sidebar:
+                // the place you add a thing is the place that lists them.
+                Button(action: add) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("New view")
+            }
         }
         .padding(.horizontal, 8)
         .padding(.top, 10)
@@ -348,5 +354,97 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .help(item == .calendar ? "Month view of events and tasks" : label)
+    }
+}
+
+/// One row in the Views section: click to apply, drag to reorder, and an ellipsis
+/// on hover for rename / save / delete.
+private struct ViewRow: View {
+    let preset: ViewPreset
+    @Binding var drop: PresetDropTarget?
+    @Binding var dragging: UUID?
+    let onRename: (ViewPreset) -> Void
+
+    @EnvironmentObject var store: PlannerStore
+    @State private var hovering = false
+
+    private var isActive: Bool { store.activePresetID == preset.id }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Button {
+                store.applyPreset(preset)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "square.stack")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 14)
+                    Text(preset.name)
+                        .font(.system(size: 13, weight: isActive ? .semibold : .regular))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if isActive {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // Appears on hover only: the row is a click target first.
+            Menu {
+                Button("Rename…") { onRename(preset) }
+                Button("Save View") { store.updatePreset(preset.id) }
+                    .help("Overwrite with what is on screen now")
+                Divider()
+                Button("Delete View", role: .destructive) { store.requestDeletePreset(preset) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .opacity(hovering ? 1 : 0)
+            .help("Rename, save or delete this view")
+        }
+        .padding(.vertical, 3)
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isActive ? Color.primary.opacity(0.07)
+                      : (hovering ? Color.primary.opacity(0.04) : Color.clear))
+        )
+        .onHover { hovering = $0 }
+        .opacity(dragging == preset.id ? 0.35 : 1)
+        .overlay(alignment: .top) {
+            if drop?.id == preset.id, drop?.above == true {
+                Rectangle().fill(Color.accentColor).frame(height: 2).offset(y: -1)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if drop?.id == preset.id, drop?.above == false {
+                Rectangle().fill(Color.accentColor).frame(height: 2).offset(y: 1)
+            }
+        }
+        .padding(.horizontal, 2)
+        .help(store.summary(for: preset) + " — drag to reorder")
+        .onDrag {
+            dragging = preset.id
+            return NSItemProvider(object: preset.id.uuidString as NSString)
+        }
+        .onDrop(of: ["public.utf8-plain-text"], delegate: PresetRowDropDelegate(
+            targetID: preset.id,
+            drop: $drop,
+            dragging: $dragging,
+            store: store
+        ))
     }
 }

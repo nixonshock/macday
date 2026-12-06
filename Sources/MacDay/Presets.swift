@@ -17,75 +17,16 @@ struct ViewPreset: Codable, Identifiable, Hashable {
 
 }
 
-/// The toolbar dropdown: create, overwrite, recall, delete.
-struct PresetsMenu: View {
-    @EnvironmentObject var store: PlannerStore
-    @State private var showingNewPreset = false
-    @State private var newPresetName = ""
-
-    var body: some View {
-        Menu {
-            Button("New Preset\u{2026}") {
-                newPresetName = ""
-                showingNewPreset = true
-            }
-            Button("Save Preset") { store.updateActivePreset() }
-                .disabled(store.activePresetID == nil)
-                .help(store.activePresetID == nil
-                      ? "Select a preset first"
-                      : "Overwrite the selected preset with what is on screen now")
-
-            if !store.presets.isEmpty {
-                Divider()
-                ForEach(store.presets) { preset in
-                    Button {
-                        store.applyPreset(preset)
-                    } label: {
-                        if preset.id == store.activePresetID {
-                            Label("\(preset.name) — \(store.summary(for: preset))", systemImage: "checkmark")
-                        } else {
-                            Text("\(preset.name) — \(store.summary(for: preset))")
-                        }
-                    }
-                }
-                Divider()
-                Menu("Delete Preset") {
-                    ForEach(store.presets) { preset in
-                        Button(preset.name, role: .destructive) { store.requestDeletePreset(preset) }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "square.stack")
-                    .font(.system(size: 12, weight: .medium))
-                Text("Presets")
-                    .font(.system(size: 12, weight: .medium))
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help("Save and recall views — list, calendar scale and filters")
-        .alert("New Preset", isPresented: $showingNewPreset) {
-            TextField("Name", text: $newPresetName)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") { store.createPreset(named: newPresetName) }
-        } message: {
-            Text("Saves the current list, calendar scale and filters.")
-        }
-    }
-}
-
-/// Where a dragged preset would land: the row under the pointer, and whether it
+/// Where a dragged view would land: the row under the pointer, and whether it
 /// goes above or below that row's midpoint. Drives the insertion line.
 struct PresetDropTarget: Equatable {
     let id: UUID
     let above: Bool
 }
 
-/// Sidebar rows use this instead of `.dropDestination`, because it gets the
-/// pointer's position inside the row — which is what lets the user see a line
-/// where the preset will land.
+/// Sidebar rows use this instead of `.dropDestination`, because it reads the
+/// pointer's position inside the row — which is what draws the line showing
+/// where the view will land.
 struct PresetRowDropDelegate: DropDelegate {
     let targetID: UUID
     @Binding var drop: PresetDropTarget?

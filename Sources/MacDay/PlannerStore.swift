@@ -340,6 +340,14 @@ final class PlannerStore: ObservableObject {
         presetPendingDeletion = nil
     }
 
+    func renamePreset(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = presets.firstIndex(where: { $0.id == id }) else { return }
+        presets[index].name = trimmed
+        persistPresets()
+    }
+
     func deletePreset(_ id: UUID) {
         presets.removeAll { $0.id == id }
         if activePresetID == id { activePresetID = nil }
