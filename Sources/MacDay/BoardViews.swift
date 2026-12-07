@@ -731,6 +731,11 @@ struct EventCardView: View {
 struct KeyboardMonitor: ViewModifier {
     @EnvironmentObject var store: PlannerStore
     @State private var monitor: Any?
+    /// Two-finger horizontal swipe: accumulated travel, when it last moved, and
+    /// when we last paged, so one long swipe cannot skip three weeks.
+    @State private var swipeTravel: CGFloat = 0
+    @State private var swipeMovedAt: TimeInterval = 0
+    @State private var swipePagedAt: TimeInterval = 0
 
     func body(content: Content) -> some View {
         content
@@ -743,7 +748,14 @@ struct KeyboardMonitor: ViewModifier {
 
     private func install() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { event in
+            if event.type == .scrollWheel {
+                guard store.selection == .calendar, event.hasPreciseScrollingDeltas else {
+                    return event
+                }
+                return handleSwipe(event)
+            }
+
             let escape = event.keyCode == 53
             let leftArrow = event.keyCode == 123
             let rightArrow = event.keyCode == 124
@@ -781,6 +793,39 @@ struct KeyboardMonitor: ViewModifier {
 
             return event
         }
+    }
+
+    /// Pages the calendar on a two-finger horizontal swipe, like the arrow keys.
+    ///
+    /// Vertical wheels are handed straight back: the grid must still scroll its
+    /// hours, and only a trackpad produces `hasPreciseScrollingDeltas`. A swipe has
+    /// to clear a distance threshold so a stray horizontal wobble while scrolling
+    /// vertically never changes the week.
+    private func handleSwipe(_ event: NSEvent) -> NSEvent? {
+        let dx = event.scrollingDeltaX
+        let dy = event.scrollingDeltaY
+
+        guard abs(dx) > abs(dy) else {
+            swipeTravel = 0
+            return event
+        }
+
+        if event.timestamp - swipeMovedAt > 0.3 { swipeTravel = 0 }
+        swipeMovedAt = event.timestamp
+        swipeTravel += dx
+
+        if abs(swipeTravel) >= 45 {
+            // Natural scrolling: fingers to the right is a positive delta, which
+            // Apple Calendar maps to "previous".
+            let forward: Int = swipeTravel > 0 ? -1 : 1
+            if event.timestamp - swipePagedAt > 0.35 {
+                store.shiftPeriod(forward)
+                swipePagedAt = event.timestamp
+            }
+            swipeTravel = 0
+        }
+        // Swallow the horizontal gesture, otherwise the day columns rubber-band.
+        return nil
     }
 }
 
