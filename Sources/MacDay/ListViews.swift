@@ -238,14 +238,33 @@ struct TaskListView: View {
             Bucket(id: "none", title: "No date") { due in due == nil }
         ]
 
+        // Where a task typed under a given heading should land: it joins that
+        // heading, so nothing typed into "Tomorrow" silently becomes Someday.
+        func due(for bucket: String) -> Date? {
+            switch bucket {
+            case "overdue", "today": return today
+            case "tomorrow": return calendar.date(byAdding: .day, value: 1, to: today)
+            case "week": return calendar.date(byAdding: .day, value: 3, to: today)
+            case "later": return calendar.date(byAdding: .day, value: 14, to: today)
+            default: return nil
+            }
+        }
+
         var used = Set<String>()
         var sections: [TaskSection] = []
         for bucket in buckets {
             let items = cards.filter { bucket.test($0.due) }
-            guard !items.isEmpty else { continue }
+            // "No date" is always drawn, even when empty, so this page always has
+            // a place to type.
+            guard !items.isEmpty || bucket.id == "none" else { continue }
             used.formUnion(items.map { $0.id })
-            sections.append(TaskSection(id: bucket.id, title: bucket.title, subtitle: nil,
-                                        tint: .secondary, cards: items, add: nil))
+            sections.append(TaskSection(
+                id: bucket.id, title: bucket.title, subtitle: nil,
+                tint: .secondary, cards: items,
+                add: { title, repeatRule in
+                    store.addTask(title: title, due: due(for: bucket.id), listID: nil,
+                                  tag: store.captureTag, repeatRule: repeatRule)
+                }))
         }
         // Anything the buckets above did not claim still has to be reachable.
         let rest = cards.filter { !used.contains($0.id) }

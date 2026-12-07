@@ -1194,6 +1194,12 @@ final class PlannerStore: ObservableObject {
         addTask(title: title, due: bounds.targetDate(for: column), listID: nil)
     }
 
+    /// The tag a task typed into the current collection should carry, if any.
+    var captureTag: String? {
+        if case .tag(let value) = selection { return value }
+        return nil
+    }
+
     /// nil due date = Someday. nil listID = the sidebar's list, else Reminders' default.
     func addTask(title: String, due: Date?, listID: String?, tag: String? = nil,
                  repeatRule: ReminderRepeat? = nil) {
