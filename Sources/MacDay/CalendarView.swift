@@ -111,21 +111,6 @@ struct CalendarView: View {
 
             Spacer()
 
-            if schedulingSupported {
-                Toggle(isOn: Binding(
-                    get: { showsScheduling },
-                    set: { showsScheduling = $0 }
-                )) {
-                    Label("Scheduling", systemImage: showsScheduling
-                          ? "rectangle.righthalf.inset.filled"
-                          : "rectangle.righthalf.inset.filled.arrow.right")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .toggleStyle(.button)
-                .controlSize(.small)
-                .help("Show the unscheduled list on the right — drag a task onto the grid to book it")
-            }
-
             Button {
                 store.shiftPeriod(-1)
             } label: {
@@ -163,6 +148,21 @@ struct CalendarView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help("Timeframe — press D / W / M / A")
+
+            if schedulingSupported {
+                Toggle(isOn: Binding(
+                    get: { showsScheduling },
+                    set: { showsScheduling = $0 }
+                )) {
+                    Label("Scheduling", systemImage: showsScheduling
+                          ? "rectangle.righthalf.inset.filled"
+                          : "rectangle.righthalf.inset.filled.arrow.right")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help("Show the unscheduled list on the right — drag a task onto the grid to book it")
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -686,8 +686,8 @@ struct CalendarView: View {
                 let id = String(text.dropFirst("task:".count))
                 // minutesAt yields minutes since midnight, so the ceiling is the
                 // last hour of the grid, not the grid's height.
-                let latest = endHour * 60 - 15
-                let minutes = min(max(startHour * 60, snapNearest(minutesAt(location.y))), latest)
+                let latest = endHour * 60 - 30
+                let minutes = min(max(startHour * 60, snapNearest(minutesAt(location.y), to: 30)), latest)
                 DispatchQueue.main.async {
                     store.schedule(id, on: day, atMinutes: minutes)
                 }
@@ -704,6 +704,10 @@ struct CalendarView: View {
         }
         .simultaneousGesture(
             SpatialTapGesture(count: 2).onEnded { value in
+                // A double-click on an event or a task block is that block's own
+                // gesture - without this guard both fired and a stray "New event"
+                // dialog opened underneath the thing being edited.
+                guard !blockCovers(value.location.y, on: day) else { return }
                 let minutes = snapDown(minutesAt(value.location.y))
                 createEvent(on: day, from: minutes, to: minutes + 30)
             }
@@ -989,6 +993,22 @@ struct CalendarView: View {
 
     // MARK: - Grid maths
 
+    /// Whether a point in the column falls inside an existing block. Blocks draw
+    /// their own double-click, so the column must not also treat the tap as empty
+    /// space and start creating an event.
+    private func blockCovers(_ y: CGFloat, on day: Date) -> Bool {
+        for task in store.timedTasksOn(day) {
+            let height = max(24, CGFloat(store.duration(for: task.id)) * (rowHeight / 60))
+            let top = offsetY(task.due ?? day, on: day, height: height)
+            if y >= top && y <= top + height { return true }
+        }
+        for event in store.timedEventsOn(day) {
+            let top = offsetY(event.start, on: day)
+            if y >= top && y <= top + blockHeight(event) { return true }
+        }
+        return false
+    }
+
     private func minutesAt(_ y: CGFloat) -> Double {
         Double(startHour * 60) + Double(y / rowHeight) * 60
     }
@@ -1087,42 +1107,54 @@ struct CalendarView: View {
         return min(max(0, minutes * (rowHeight / 60)), maxY)
     }
 
-    /// A reminder with a time, drawn like an appointment but tinted by its list.
-    /// Its height is the time box: 30 minutes by default, adjustable from the
-    /// context menu, because a reminder itself has no duration.
+    /// A reminder with a time, drawn as a plan rather than a meeting: tinted fill,
+    /// dashed edge, checklist glyph. Solid colour is reserved for real events so the
+    /// two can never be confused at a glance.
     private func taskBlock(_ task: TaskCard) -> some View {
         let minutes = store.duration(for: task.id)
         let height = max(24, CGFloat(minutes) * (rowHeight / 60))
+        // Below ~36 pt there is only room for one line, so the clock is dropped
+        // rather than allowed to spill out of the block.
+        let roomy = height >= 36
+
         return VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 3) {
+            HStack(alignment: .top, spacing: 3) {
                 Image(systemName: "checklist")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 8, weight: .bold))
+                    .padding(.top, 1)
                 Text(task.title)
                     .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(minutes >= 60 ? 3 : 2)
+                    .lineLimit(roomy ? 2 : 1)
+                    .multilineTextAlignment(.leading)
             }
-            if let due = task.due {
+            if let due = task.due, roomy {
                 Text(due.formatted(date: .omitted, time: .shortened)
                      + (minutes == 30 ? "" : " · \(minutes)m"))
                     .font(.system(size: 9))
-                    .opacity(0.85)
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(task.listColor)
         .padding(.horizontal, 5)
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: height, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(task.listColor.opacity(0.9))
+                .fill(task.listColor.opacity(0.16))
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(task.listColor.opacity(0.55),
+                              style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+        )
+        // Nothing may draw outside the box: the old layout let the time label fall
+        // below the fill when the block was too short for two lines.
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .padding(.horizontal, 2)
         .contentShape(Rectangle())
-        .onDrag {
-            NSItemProvider(object: ("task:" + task.id) as NSString)
-        }
+        .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
         .onTapGesture(count: 2) { store.openInspector(task.id) }
         .contextMenu {
             Button("Mark Complete") { store.complete(task.id) }
@@ -1139,7 +1171,7 @@ struct CalendarView: View {
         }
         .help(task.title + " · "
               + (task.due?.formatted(date: .omitted, time: .shortened) ?? "")
-              + " · drag to move, right-click for length")
+              + " · double-click to edit, drag to move")
     }
 
     private func blockHeight(_ event: EventCard) -> CGFloat {
