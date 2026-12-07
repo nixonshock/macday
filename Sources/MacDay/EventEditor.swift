@@ -135,9 +135,15 @@ final class EventDraft: ObservableObject, Identifiable {
         let end: EKRecurrenceEnd? = repeatEndDate.map { EKRecurrenceEnd(end: $0) }
         // Weekly rules need the weekday spelled out, otherwise EventKit anchors
         // the series to the day the rule was created rather than the event's day.
-        let days: [EKRecurrenceDayOfWeek]? = frequency == .weekly
-            ? [EKRecurrenceDayOfWeek(weekDay: Calendar.current.component(.weekday, from: start))]
-            : nil
+        let days: [EKRecurrenceDayOfWeek]?
+        if frequency == .weekly {
+            // Calendar's weekday numbering is 1...7 starting Sunday, which is
+            // exactly EKWeekday's raw values.
+            let weekday = EKWeekday(rawValue: Calendar.current.component(.weekday, from: start)) ?? .monday
+            days = [EKRecurrenceDayOfWeek(weekday)]
+        } else {
+            days = nil
+        }
         return EKRecurrenceRule(recurrenceWith: frequency,
                                 interval: repeatFrequency.interval,
                                 daysOfTheWeek: days,
