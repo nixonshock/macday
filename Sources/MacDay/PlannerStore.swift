@@ -1299,6 +1299,7 @@ extension PlannerStore {
             event.endDate = max(draft.end, draft.start.addingTimeInterval(60))
             event.location = draft.location.isEmpty ? nil : draft.location
             event.notes = draft.notes.isEmpty ? nil : draft.notes
+            applyExtraFields(from: draft, to: event)
             do {
                 try eventStore.save(event, span: .thisEvent, commit: true)
                 eventDraft = nil
@@ -1341,17 +1342,22 @@ extension PlannerStore {
         event.endDate = max(draft.end, draft.start.addingTimeInterval(60))
         event.location = draft.location.isEmpty ? nil : draft.location
         event.notes = draft.notes.isEmpty ? nil : draft.notes
+        applyExtraFields(from: draft, to: event)
         let wantedTitle = event.title
         let wantedStart = event.startDate ?? .distantPast
+        // A repeating event needs an explicit scope; EventKit has only two.
+        let span: EKSpan = (draft.isRecurring && draft.applyToFuture) ? .futureEvents : .thisEvent
         do {
-            try eventStore.save(event, span: .thisEvent, commit: true)
+            try eventStore.save(event, span: span, commit: true)
             eventDraft = nil
             reload()
             notifyEventChange()
 
             // Prove the write landed instead of assuming it: EventKit answers
             // "successfully" for calendars that silently refuse the change.
-            if let check = liveEvent(draft.eventID) {
+            // A series-wide change re-anchors the identifiers, so the read-back
+            // only means something for a single occurrence.
+            if span == .thisEvent, let check = liveEvent(draft.eventID) {
                 let checkStart = check.startDate ?? .distantPast
                 if check.title != wantedTitle
                     || abs(checkStart.timeIntervalSince(wantedStart)) > 1 {
@@ -1372,13 +1378,37 @@ extension PlannerStore {
             eventDraft = nil
             return
         }
+        let span: EKSpan = (draft.isRecurring && draft.applyToFuture) ? .futureEvents : .thisEvent
         do {
-            try eventStore.remove(event, span: .thisEvent, commit: true)
+            try eventStore.remove(event, span: span, commit: true)
             eventDraft = nil
             reload()
             notifyEventChange()
         } catch {
             errorMessage = "Couldn’t delete the event: \(error.localizedDescription)"
+        }
+    }
+
+    /// Everything Apple Calendar's inspector can set: link, availability, time
+    /// zone, repeat rule and alerts. Kept in one place so create and edit cannot
+    /// drift apart.
+    private func applyExtraFields(from draft: EventDraft, to event: EKEvent) {
+        let trimmedURL = draft.urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        event.url = trimmedURL.isEmpty ? nil : URL(string: trimmedURL)
+        event.availability = draft.availability
+        event.timeZone = draft.timeZoneID.isEmpty ? nil : TimeZone(identifier: draft.timeZoneID)
+
+        if let rule = draft.makeRecurrenceRule() {
+            event.recurrenceRules = [rule]
+        } else {
+            event.recurrenceRules = nil
+        }
+
+        if draft.alerts.isEmpty {
+            event.alarms = nil
+        } else {
+            // An existing series carries its own alarms; replace rather than append.
+            event.alarms = draft.alerts.map { EKAlarm(relativeOffset: TimeInterval(-$0 * 60)) }
         }
     }
 
