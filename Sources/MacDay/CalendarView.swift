@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Scale
 
@@ -48,6 +49,9 @@ struct CalendarView: View {
     @State private var dragDay: Date?
     @State private var dragFromY: CGFloat?
     @State private var dragToY: CGFloat?
+    /// Which column a dragged task is hovering, for the landing highlight.
+    @State private var taskDropDay: Date?
+    @AppStorage("calendarShowsUntimed") private var showsUntimed = true
     @EnvironmentObject var store: PlannerStore
 
     private var calendar: Calendar { Calendar.current }
@@ -452,6 +456,10 @@ struct CalendarView: View {
 
             ScrollView {
                 HStack(alignment: .top, spacing: 0) {
+                    if showsUntimed {
+                        untimedRail(days: days)
+                        Divider()
+                    }
                     hourGutter
                     ForEach(days, id: \.self) { day in
                         timeColumn(day, days: days)
@@ -631,6 +639,35 @@ struct CalendarView: View {
         // under the pointer. Blocks sit in an overlay, so they still take their
         // own double-click and this never fires underneath them.
         .contentShape(Rectangle())
+        .onDrop(of: [UTType.text], isTargeted: Binding(
+            get: { taskDropDay == day },
+            set: { hovering in
+                if hovering {
+                    taskDropDay = day
+                } else if taskDropDay == day {
+                    taskDropDay = nil
+                }
+            }
+        )) { providers, location in
+            guard let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: NSString.self) { value, _ in
+                guard let text = value as? String, text.hasPrefix("task:") else { return }
+                let id = String(text.dropFirst("task:".count))
+                let minutes = snapDown(minutesAt(location.y))
+                DispatchQueue.main.async {
+                    store.schedule(id, on: day, atMinutes: minutes)
+                }
+            }
+            return true
+        }
+        .overlay {
+            if taskDropDay == day {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 2)
+                    .padding(2)
+                    .allowsHitTesting(false)
+            }
+        }
         .simultaneousGesture(
             SpatialTapGesture(count: 2).onEnded { value in
                 let minutes = snapDown(minutesAt(value.location.y))
@@ -673,6 +710,89 @@ struct CalendarView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    // MARK: - Untimed rail
+
+    /// The scheduling surface: tasks with no time on the grid, standing where the
+    /// hour labels are so they are next to the slots they are going into.
+    private func untimedRail(days: [Date]) -> some View {
+        let tasks = store.unscheduledTasks(in: days)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Image(systemName: "tray")
+                    .font(.system(size: 9, weight: .semibold))
+                Text("UNTIMED")
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(0.6)
+                Spacer(minLength: 0)
+                Text("\(tasks.count)")
+                    .font(.system(size: 9).monospacedDigit())
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.top, 4)
+
+            if tasks.isEmpty {
+                Text("Every task has a slot")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 2)
+            }
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(tasks) { task in
+                        railRow(task)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 8)
+            }
+        }
+        .frame(width: 148, alignment: .top)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func railRow(_ task: TaskCard) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(task.title)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            HStack(spacing: 3) {
+                Circle()
+                    .fill(task.listColor)
+                    .frame(width: 5, height: 5)
+                Text(railSubtitle(task))
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
+        .contentShape(Rectangle())
+        .onDrag {
+            NSItemProvider(object: ("task:" + task.id) as NSString)
+        }
+        .onTapGesture(count: 2) { store.openInspector(task.id) }
+        .contextMenu {
+            Button("Mark Complete") { store.complete(task.id) }
+            Button("Edit…") { store.openInspector(task.id) }
+        }
+        .help("Drag onto the grid to give it a time")
+    }
+
+    private func railSubtitle(_ task: TaskCard) -> String {
+        guard let due = task.due else { return "No date" }
+        if calendar.isDateInToday(due) { return "Today" }
+        return due.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 
     // MARK: - Dragging appointments
@@ -908,17 +1028,22 @@ struct CalendarView: View {
     }
 
     /// A reminder with a time, drawn like an appointment but tinted by its list.
+    /// Its height is the time box: 30 minutes by default, adjustable from the
+    /// context menu, because a reminder itself has no duration.
     private func taskBlock(_ task: TaskCard) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        let minutes = store.duration(for: task.id)
+        let height = max(24, CGFloat(minutes) * (rowHeight / 60))
+        return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 3) {
                 Image(systemName: "checklist")
                     .font(.system(size: 8, weight: .semibold))
                 Text(task.title)
                     .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(2)
+                    .lineLimit(minutes >= 60 ? 3 : 2)
             }
             if let due = task.due {
-                Text(due.formatted(date: .omitted, time: .shortened))
+                Text(due.formatted(date: .omitted, time: .shortened)
+                     + (minutes == 30 ? "" : " · \(minutes)m"))
                     .font(.system(size: 9))
                     .opacity(0.85)
             }
@@ -928,20 +1053,33 @@ struct CalendarView: View {
         .padding(.horizontal, 5)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 24, alignment: .topLeading)
+        .frame(height: height, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(task.listColor.opacity(0.9))
         )
         .padding(.horizontal, 2)
+        .contentShape(Rectangle())
+        .onDrag {
+            NSItemProvider(object: ("task:" + task.id) as NSString)
+        }
         .onTapGesture(count: 2) { store.openInspector(task.id) }
         .contextMenu {
             Button("Mark Complete") { store.complete(task.id) }
             Button("Edit…") { store.openInspector(task.id) }
             Divider()
+            ForEach([15, 30, 60, 90], id: \.self) { value in
+                Button(value == minutes ? "\(value) minutes ✓" : "\(value) minutes") {
+                    store.setDuration(task.id, value)
+                }
+            }
+            Divider()
+            Button("Remove time") { store.unschedule(task.id) }
             Button("Delete", role: .destructive) { store.delete(task.id) }
         }
-        .help(task.title + " · " + (task.due?.formatted(date: .omitted, time: .shortened) ?? "") + " · double-click to edit")
+        .help(task.title + " · "
+              + (task.due?.formatted(date: .omitted, time: .shortened) ?? "")
+              + " · drag to move, right-click for length")
     }
 
     private func blockHeight(_ event: EventCard) -> CGFloat {

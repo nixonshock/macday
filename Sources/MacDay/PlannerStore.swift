@@ -1053,6 +1053,90 @@ final class PlannerStore: ObservableObject {
         return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
+    // MARK: - Time-boxing
+
+    /// How long a scheduled reminder occupies, in minutes. A reminder stores a due
+    /// instant, never a duration, so the span of a time-boxed task is MacDay's own.
+    @Published private(set) var taskDurations: [String: Int] = {
+        (UserDefaults.standard.dictionary(forKey: "taskDurations") as? [String: Int]) ?? [:]
+    }()
+
+    func duration(for id: String) -> Int {
+        taskDurations[id] ?? 30
+    }
+
+    func setDuration(_ id: String, _ minutes: Int) {
+        var current = taskDurations
+        current[id] = max(15, minutes)
+        taskDurations = current
+        UserDefaults.standard.set(current, forKey: "taskDurations")
+    }
+
+    /// Tasks with no time on the grid: what the untimed rail offers up for dragging.
+    /// Undated tasks are included — "someday" is the most unscheduled a task gets.
+    func unscheduledTasks(in days: [Date]) -> [TaskCard] {
+        guard showReminders else { return [] }
+        let calendar = Calendar.current
+        let starts = Set(days.map { calendar.startOfDay(for: $0) })
+        let firstStart = days.first.map { calendar.startOfDay(for: $0) }
+        let includesToday = days.contains { calendar.isDateInToday($0) }
+
+        let candidates = filtered(allTaskCards).filter { card in
+            guard !card.hasTime else { return false }
+            guard let due = card.due else { return true }
+            let day = calendar.startOfDay(for: due)
+            if starts.contains(day) { return true }
+            // Overdue rides along with today, the same rule the all-day strip uses.
+            if includesToday, let firstStart, day < firstStart { return true }
+            return false
+        }
+        return candidates.sorted { a, b in
+            switch (a.due, b.due) {
+            case (nil, nil): return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
+            case (nil, _): return false
+            case (_, nil): return true
+            case (let x?, let y?): return x < y
+            }
+        }
+    }
+
+    /// Drops a task into a time slot: sets its due date and time, which is what
+    /// makes the reminder draw as a block, and keeps one alarm in step with it.
+    func schedule(_ id: String, on day: Date, atMinutes minutes: Int) {
+        guard let reminder = reminder(id) else { return }
+        let calendar = Calendar.current
+        let startOfDay = calendar.startOfDay(for: day)
+        guard let start = calendar.date(byAdding: .minute, value: minutes, to: startOfDay) else { return }
+
+        reminder.dueDateComponents = calendar.dateComponents(
+            [.year, .month, .day, .hour, .minute], from: start)
+        for alarm in reminder.alarms ?? [] where alarm.absoluteDate != nil {
+            reminder.removeAlarm(alarm)
+        }
+        reminder.addAlarm(EKAlarm(absoluteDate: start))
+        save(reminder)
+    }
+
+    /// Puts a task back in the rail: keeps the day, drops the clock time.
+    func unschedule(_ id: String) {
+        guard let reminder = reminder(id) else { return }
+        for alarm in reminder.alarms ?? [] where alarm.absoluteDate != nil {
+            reminder.removeAlarm(alarm)
+        }
+        if let comps = reminder.dueDateComponents {
+            var dayOnly = DateComponents()
+            dayOnly.year = comps.year
+            dayOnly.month = comps.month
+            dayOnly.day = comps.day
+            reminder.dueDateComponents = dayOnly
+        }
+        var current = taskDurations
+        current.removeValue(forKey: id)
+        taskDurations = current
+        UserDefaults.standard.set(current, forKey: "taskDurations")
+        save(reminder)
+    }
+
     // MARK: - Repeating reminders
 
     /// Keyed by `calendarItemIdentifier`. Reminders have no recurrence of their
