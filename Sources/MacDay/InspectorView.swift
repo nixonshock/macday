@@ -125,6 +125,25 @@ struct InspectorView: View {
                 }
             }
 
+            Picker("Repeat", selection: Binding(
+                get: { store.repeatRule(for: task.id) },
+                set: { store.setRepeat($0, for: task.id) }
+            )) {
+                Text("Never").tag(ReminderRepeat?.none)
+                ForEach(ReminderRepeat.allCases) { option in
+                    Text(option.title).tag(ReminderRepeat?.some(option))
+                }
+            }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+
+            if let rule = store.repeatRule(for: task.id) {
+                Text("When you complete this, MacDay creates the next one (\(rule.title.lowercased())). Reminders itself does not know about the repeat.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if store.lists.count > 1 {
                 Picker("List", selection: listBinding) {
                     ForEach(store.lists) { list in

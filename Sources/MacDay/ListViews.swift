@@ -9,13 +9,16 @@ final class AddFieldState: ObservableObject {
 
 struct InlineAddTask: View {
     var placeholder: String = "Add task"
-    let commit: (String) -> Void
+    let commit: (String, ReminderRepeat?) -> Void
 
     @StateObject private var ui = AddFieldState()
     @FocusState private var focused: Bool
+    /// Remembered between entries on purpose: adding three weekly chores in a row
+    /// should not mean picking "Every week" three times.
+    @State private var repeatChoice: ReminderRepeat?
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Image(systemName: "plus.circle")
                 .font(.system(size: 16))
                 .foregroundStyle(.tertiary)
@@ -26,7 +29,7 @@ struct InlineAddTask: View {
                 .onSubmit {
                     let value = ui.text.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !value.isEmpty else { return }
-                    commit(value)
+                    commit(value, repeatChoice)
                     ui.text = ""
                     focused = true
                 }
@@ -34,6 +37,39 @@ struct InlineAddTask: View {
                     ui.text = ""
                     focused = false
                 }
+
+            Menu {
+                Button("Never") { repeatChoice = nil }
+                Divider()
+                ForEach(ReminderRepeat.allCases) { option in
+                    Button {
+                        repeatChoice = option
+                    } label: {
+                        if repeatChoice == option {
+                            Label(option.title, systemImage: "checkmark")
+                        } else {
+                            Text(option.title)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "repeat")
+                        .font(.system(size: 10, weight: .semibold))
+                    if let repeatChoice {
+                        Text(repeatChoice.shortTitle)
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                }
+                .foregroundStyle(repeatChoice == nil ? Color.secondary : Color.accentColor)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(repeatChoice == nil
+                  ? "Make this reminder repeat"
+                  : "Repeats: the next one is created when you complete this one")
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
@@ -55,7 +91,7 @@ struct TaskSection: Identifiable {
     let subtitle: String?
     let tint: Color
     let cards: [TaskCard]
-    let add: ((String) -> Void)?
+    let add: ((String, ReminderRepeat?) -> Void)?
 }
 
 struct CollectionHeader: View {
@@ -237,7 +273,9 @@ struct MyDayView: View {
             subtitle: nil,
             tint: .accentColor,
             cards: cards,
-            add: { title in store.addTask(title: title, due: day, listID: nil) }
+            add: { title, repeatRule in
+                store.addTask(title: title, due: day, listID: nil, repeatRule: repeatRule)
+            }
         )
 
         return VStack(spacing: 0) {
@@ -325,8 +363,8 @@ struct DayColumnView: View {
                 .padding(.horizontal, 10)
             }
 
-            InlineAddTask(placeholder: "Add task") { title in
-                store.addTask(title: title, due: day, listID: nil)
+            InlineAddTask(placeholder: "Add task") { title, repeatRule in
+                store.addTask(title: title, due: day, listID: nil, repeatRule: repeatRule)
             }
             .padding(10)
         }
@@ -364,7 +402,9 @@ struct ListDetailView: View {
             subtitle: nil,
             tint: list?.color ?? .accentColor,
             cards: cards,
-            add: { title in store.addTask(title: title, due: nil, listID: listID) }
+            add: { title, repeatRule in
+                store.addTask(title: title, due: nil, listID: listID, repeatRule: repeatRule)
+            }
         )
 
         return VStack(spacing: 0) {

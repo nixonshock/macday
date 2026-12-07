@@ -420,8 +420,8 @@ struct CalendarView: View {
 
             Divider()
 
-            InlineAddTask(placeholder: "Add task on this day") { title in
-                store.addTask(title: title, due: day, listID: nil)
+            InlineAddTask(placeholder: "Add task on this day") { title, repeatRule in
+                store.addTask(title: title, due: day, listID: nil, repeatRule: repeatRule)
             }
             .padding(12)
         }
@@ -1002,8 +1002,8 @@ struct CalendarView: View {
                     .padding(.vertical, 2)
             }
 
-            InlineAddTask(placeholder: "Add task") { title in
-                store.addTask(title: title, due: day, listID: nil)
+            InlineAddTask(placeholder: "Add task") { title, repeatRule in
+                store.addTask(title: title, due: day, listID: nil, repeatRule: repeatRule)
             }
         }
     }

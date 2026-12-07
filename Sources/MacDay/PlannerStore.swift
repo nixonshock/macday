@@ -542,6 +542,32 @@ final class PlannerStore: ObservableObject {
                 guard let self, generation == self.reloadGeneration else { return }
                 self.apply(cards, bounds: b)
                 self.loadAppleTags(for: cards)
+                self.rollForwardFinishedRepeats()
+            }
+        }
+    }
+
+    /// Completions that happened in Reminders.app, Siri or a widget are invisible
+    /// to the incomplete-reminder fetch, so repeating series are advanced from a
+    /// second, cheap pass over completed reminders — only when rules exist.
+    private func rollForwardFinishedRepeats() {
+        guard !repeatRules.isEmpty, !isRollingRepeats else { return }
+        isRollingRepeats = true
+        let predicate = eventStore.predicateForCompletedReminders(
+            withCompletionDateStarting: nil, ending: nil, calendars: nil)
+        eventStore.fetchReminders(matching: predicate) { [weak self] reminders in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let pending = (reminders ?? []).filter {
+                    self.repeatRules[$0.calendarItemIdentifier] != nil
+                }
+                guard !pending.isEmpty else {
+                    self.isRollingRepeats = false
+                    return
+                }
+                for reminder in pending { _ = self.rollForward(reminder) }
+                self.isRollingRepeats = false
+                self.reload()
             }
         }
     }
@@ -1027,6 +1053,29 @@ final class PlannerStore: ObservableObject {
         return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
+    // MARK: - Repeating reminders
+
+    /// Keyed by `calendarItemIdentifier`. Reminders have no recurrence of their
+    /// own, so this dictionary *is* the feature; losing it means losing the rules.
+    private var isRollingRepeats = false
+
+    @Published private(set) var repeatRules: [String: String] = {
+        UserDefaults.standard.dictionary(forKey: "reminderRepeatRules") as? [String: String] ?? [:]
+    }()
+
+    func repeatRule(for id: String) -> ReminderRepeat? {
+        repeatRules[id].flatMap(ReminderRepeat.init(rawValue:))
+    }
+
+    func setRepeat(_ rule: ReminderRepeat?, for id: String) {
+        if let rule {
+            repeatRules[id] = rule.rawValue
+        } else {
+            repeatRules.removeValue(forKey: id)
+        }
+        UserDefaults.standard.set(repeatRules, forKey: "reminderRepeatRules")
+    }
+
     // MARK: - Writes
 
     private func reminder(_ id: String) -> EKReminder? {
@@ -1047,7 +1096,8 @@ final class PlannerStore: ObservableObject {
     }
 
     /// nil due date = Someday. nil listID = the sidebar's list, else Reminders' default.
-    func addTask(title: String, due: Date?, listID: String?, tag: String? = nil) {
+    func addTask(title: String, due: Date?, listID: String?, tag: String? = nil,
+                 repeatRule: ReminderRepeat? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
@@ -1072,6 +1122,12 @@ final class PlannerStore: ObservableObject {
             reminder.notes = meta.notes(appendedTo: "")
         }
         save(reminder)
+        // The rule is keyed by identifier, which only exists once the reminder is
+        // saved — so it is attached after, and the published dictionary tells the
+        // UI about it without another fetch.
+        if let repeatRule {
+            setRepeat(repeatRule, for: reminder.calendarItemIdentifier)
+        }
     }
 
     func move(_ id: String, to column: Column) {
@@ -1108,7 +1164,64 @@ final class PlannerStore: ObservableObject {
     func complete(_ id: String) {
         guard let reminder = reminder(id) else { return }
         reminder.isCompleted = true
+        _ = rollForward(reminder)
         save(reminder)
+    }
+
+    /// Creates the next occurrence of a repeating reminder, and moves the rule
+    /// onto it so the series can only roll once per completion. Returns the new
+    /// reminder so the caller can fold it into the in-memory lists without a
+    /// full refetch.
+    @discardableResult
+    private func rollForward(_ reminder: EKReminder) -> EKReminder? {
+        let id = reminder.calendarItemIdentifier
+        guard let rule = repeatRule(for: id) else { return nil }
+
+        let calendar = Calendar.current
+        // A reminder with no due date has nothing to advance; repeating one would
+        // silently invent a schedule, so the rule is dropped instead.
+        guard let components = reminder.dueDateComponents,
+              let base = calendar.date(from: components) else {
+            setRepeat(nil, for: id)
+            return nil
+        }
+
+        let next = rule.advance(base)
+        let nextComponents = calendar.dateComponents(
+            [.year, .month, .day, .hour, .minute], from: next
+        )
+
+        let successor = EKReminder(eventStore: eventStore)
+        successor.title = reminder.title
+        successor.notes = reminder.notes
+        successor.priority = reminder.priority
+        successor.calendar = reminder.calendar
+        successor.dueDateComponents = nextComponents
+        if components.hour != nil {
+            // Timed reminders carry an absolute alarm in this app; keep the shape.
+            successor.addAlarm(EKAlarm(absoluteDate: next))
+        }
+
+        do {
+            try eventStore.save(successor, commit: true)
+        } catch {
+            errorMessage = "Couldn’t create the next “\(reminder.title ?? "reminder")”: "
+                + error.localizedDescription
+            return nil
+        }
+        setRepeat(rule, for: successor.calendarItemIdentifier)
+        setRepeat(nil, for: id)
+        return successor
+    }
+
+    /// Rolls any reminder that was completed elsewhere — Reminders.app, Siri, a
+    /// widget — because the completion is only visible to us on the next fetch.
+    private func rollForwardCompletedElsewhere(_ reminders: [EKReminder]) {
+        for reminder in reminders where reminder.isCompleted {
+            let id = reminder.calendarItemIdentifier
+            guard repeatRule(for: id) != nil else { continue }
+            _ = rollForward(reminder)
+        }
     }
 
     func rename(_ id: String, to title: String) {
