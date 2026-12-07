@@ -23,7 +23,6 @@ final class CardUIState: ObservableObject {
 struct RootView: View {
     @EnvironmentObject var store: PlannerStore
     @Environment(\.openWindow) private var openWindow
-    @AppStorage("calendarShowsUntimed") private var showsUntimedRail = true
 
     var body: some View {
         Group {
@@ -105,8 +104,6 @@ struct RootView: View {
                         .buttonStyle(.plain)
                         .help("New event (\u{2325}\u{2318}N)")
 
-                        FilterChip(title: "Untimed", tint: .purple, isOn: $showsUntimedRail,
-                                   help: "Show tasks with no time on the grid, ready to drag into a slot")
                     }
                     Button {
                         openSettings()

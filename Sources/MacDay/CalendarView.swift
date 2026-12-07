@@ -51,7 +51,7 @@ struct CalendarView: View {
     @State private var dragToY: CGFloat?
     /// Which column a dragged task is hovering, for the landing highlight.
     @State private var taskDropDay: Date?
-    @AppStorage("calendarShowsUntimed") private var showsUntimed = true
+    @AppStorage("calendarShowsScheduling") private var showsScheduling = false
     @EnvironmentObject var store: PlannerStore
 
     private var calendar: Calendar { Calendar.current }
@@ -65,17 +65,32 @@ struct CalendarView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            switch store.calendarScale {
-            case .month:
-                monthBody
-            case .week:
-                timeGrid(days: store.weekDays)
-            case .day:
-                timeGrid(days: [store.selectedDay])
-            case .agenda:
-                agendaBody
+            HStack(spacing: 0) {
+                switch store.calendarScale {
+                case .month:
+                    monthBody
+                case .week:
+                    timeGrid(days: store.weekDays)
+                case .day:
+                    timeGrid(days: [store.selectedDay])
+                case .agenda:
+                    agendaBody
+                }
+
+                // Scheduling is a mode of the calendar, so its list lives beside
+                // the grid rather than on top of it: drag right-to-left to book.
+                if showsScheduling, schedulingSupported {
+                    Divider()
+                    unscheduledPanel
+                }
             }
         }
+    }
+
+    /// Month and agenda have no time slots to drop into, so the mode is only
+    /// offered where it can actually do something.
+    private var schedulingSupported: Bool {
+        store.calendarScale == .week || store.calendarScale == .day
     }
 
     // MARK: - Header
@@ -95,6 +110,21 @@ struct CalendarView: View {
             }
 
             Spacer()
+
+            if schedulingSupported {
+                Toggle(isOn: Binding(
+                    get: { showsScheduling },
+                    set: { showsScheduling = $0 }
+                )) {
+                    Label("Scheduling", systemImage: showsScheduling
+                          ? "rectangle.righthalf.inset.filled"
+                          : "rectangle.righthalf.inset.filled.arrow.right")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help("Show the unscheduled list on the right — drag a task onto the grid to book it")
+            }
 
             Button {
                 store.shiftPeriod(-1)
@@ -456,10 +486,6 @@ struct CalendarView: View {
 
             ScrollView {
                 HStack(alignment: .top, spacing: 0) {
-                    if showsUntimed {
-                        untimedRail(days: days)
-                        Divider()
-                    }
                     hourGutter
                     ForEach(days, id: \.self) { day in
                         timeColumn(day, days: days)
@@ -605,6 +631,15 @@ struct CalendarView: View {
                 .frame(height: rowHeight)
             }
         }
+        // Time-boxed tasks are the under-layer: an appointment on top of one must
+        // stay readable, the way a meeting covers a plan, not the reverse.
+        .overlay(alignment: .topLeading) {
+            ForEach(store.timedTasksOn(day)) { task in
+                let height = max(24, CGFloat(store.duration(for: task.id)) * (rowHeight / 60))
+                taskBlock(task)
+                    .offset(y: offsetY(task.due ?? day, on: day, height: height))
+            }
+        }
         .overlay(alignment: .topLeading) {
             // Overlapping appointments split the column instead of stacking, so the
             // one underneath is never hidden by the one on top.
@@ -619,10 +654,6 @@ struct CalendarView: View {
                         .offset(x: columnWidth * CGFloat(placed.column) + 1,
                                 y: offsetY(placed.card.start, on: day))
                 }
-            }
-            ForEach(store.timedTasksOn(day)) { task in
-                taskBlock(task)
-                    .offset(y: offsetY(task.due ?? day, on: day))
             }
         }
         .overlay(alignment: .leading) {
@@ -653,7 +684,10 @@ struct CalendarView: View {
             _ = provider.loadObject(ofClass: NSString.self) { value, _ in
                 guard let text = value as? String, text.hasPrefix("task:") else { return }
                 let id = String(text.dropFirst("task:".count))
-                let minutes = snapDown(minutesAt(location.y))
+                // minutesAt yields minutes since midnight, so the ceiling is the
+                // last hour of the grid, not the grid's height.
+                let latest = endHour * 60 - 15
+                let minutes = min(max(startHour * 60, snapNearest(minutesAt(location.y))), latest)
                 DispatchQueue.main.async {
                     store.schedule(id, on: day, atMinutes: minutes)
                 }
@@ -712,75 +746,92 @@ struct CalendarView: View {
         }
     }
 
-    // MARK: - Untimed rail
+    // MARK: - Scheduling panel
 
-    /// The scheduling surface: tasks with no time on the grid, standing where the
-    /// hour labels are so they are next to the slots they are going into.
-    private func untimedRail(days: [Date]) -> some View {
+    /// The list of tasks with no time on the grid. It scrolls on its own, so
+    /// browsing a long backlog never scrolls the calendar away underneath it.
+    private var unscheduledPanel: some View {
+        let days = store.calendarScale == .day ? [store.selectedDay] : store.weekDays
         let tasks = store.unscheduledTasks(in: days)
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Image(systemName: "tray")
-                    .font(.system(size: 9, weight: .semibold))
-                Text("UNTIMED")
-                    .font(.system(size: 9, weight: .semibold))
-                    .tracking(0.6)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "tray.full")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text("Unscheduled")
+                    .font(.system(size: 12, weight: .semibold))
                 Spacer(minLength: 0)
                 Text("\(tasks.count)")
-                    .font(.system(size: 9).monospacedDigit())
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Button {
+                    showsScheduling = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Close the unscheduled list")
             }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.top, 4)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider()
 
             if tasks.isEmpty {
-                Text("Every task has a slot")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 8)
-                    .padding(.top, 2)
-            }
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(tasks) { task in
-                        railRow(task)
-                    }
+                VStack(spacing: 4) {
+                    Text("Nothing unscheduled")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("Every task in this range already has a time.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(16)
+            } else {
+                ScrollView(.vertical) {
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        ForEach(tasks) { task in
+                            unscheduledRow(task)
+                        }
+                    }
+                    .padding(8)
+                }
+                .scrollIndicators(.visible)
             }
         }
-        .frame(width: 148, alignment: .top)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(width: 232)
+        .background(Color.primary.opacity(0.02))
     }
 
-    private func railRow(_ task: TaskCard) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+    private func unscheduledRow(_ task: TaskCard) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
             Text(task.title)
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-            HStack(spacing: 3) {
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 4) {
                 Circle()
                     .fill(task.listColor)
-                    .frame(width: 5, height: 5)
-                Text(railSubtitle(task))
+                    .frame(width: 6, height: 6)
+                Text(unscheduledSubtitle(task))
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Color.primary.opacity(0.05))
         )
         .contentShape(Rectangle())
-        .onDrag {
-            NSItemProvider(object: ("task:" + task.id) as NSString)
-        }
+        .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
         .onTapGesture(count: 2) { store.openInspector(task.id) }
         .contextMenu {
             Button("Mark Complete") { store.complete(task.id) }
@@ -789,13 +840,14 @@ struct CalendarView: View {
         .help("Drag onto the grid to give it a time")
     }
 
-    private func railSubtitle(_ task: TaskCard) -> String {
+    private func unscheduledSubtitle(_ task: TaskCard) -> String {
         guard let due = task.due else { return "No date" }
         if calendar.isDateInToday(due) { return "Today" }
+        if calendar.isDateInTomorrow(due) { return "Tomorrow" }
         return due.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 
-    // MARK: - Dragging appointments
+    // MARK: - Dragging appointments    // MARK: - Dragging appointments
 
     /// Which day column the pointer is over, expressed as a shift from the
     /// column this block started in. Clamped so a drag past the last day stops
@@ -945,6 +997,12 @@ struct CalendarView: View {
         max(0, (Int(minutes) / 30) * 30)
     }
 
+    /// Nearest step, used when dropping a task: a time box should land under the
+    /// pointer, not at the half hour below it.
+    private func snapNearest(_ minutes: Double, to step: Int = 15) -> Int {
+        Int((minutes / Double(step)).rounded()) * step
+    }
+
     private func snapUp(_ minutes: Double) -> Int {
         max(0, ((Int(minutes) + 29) / 30) * 30)
     }
@@ -1020,10 +1078,12 @@ struct CalendarView: View {
         return CGFloat(date.timeIntervalSince(dayStart) / 60)
     }
 
-    private func offsetY(_ date: Date, on day: Date) -> CGFloat {
+    private func offsetY(_ date: Date, on day: Date, height: CGFloat = 24) -> CGFloat {
         let minutes = minutesFromGridStart(date, on: day)
-        // Keep out-of-range times (before startHour, or in the last hour) on the grid.
-        let maxY = CGFloat(endHour - startHour) * rowHeight - 24   // 24 = taskBlock height
+        // Keep out-of-range blocks (before startHour, or in the last hour) on the
+        // grid — using the block's own height, so an hour-long box cannot hang
+        // off the bottom.
+        let maxY = max(0, CGFloat(endHour - startHour) * rowHeight - height)
         return min(max(0, minutes * (rowHeight / 60)), maxY)
     }
 
