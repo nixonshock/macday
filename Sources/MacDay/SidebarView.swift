@@ -79,6 +79,7 @@ struct SidebarView: View {
             }
         }
     }
+    @AppStorage("viewsExpanded") private var viewsExpanded = true
     @State private var prompt: ViewPrompt?
     @State private var promptName = ""
 
@@ -95,17 +96,19 @@ struct SidebarView: View {
                     // Views sit with the smart lists: they are the same kind of
                     // thing. The header is always there, because its + is the only
                     // way to create one.
-                    groupHeader("Views", expanded: true, toggle: nil, add: {
-                        promptName = ""
-                        prompt = .create
-                    })
-                    if store.presets.isEmpty {
+                    groupHeader("Views", expanded: viewsExpanded,
+                                toggle: { viewsExpanded.toggle() },
+                                add: {
+                                    promptName = ""
+                                    prompt = .create
+                                })
+                    if viewsExpanded, store.presets.isEmpty {
                         Text("Save this screen as a view")
                             .font(.system(size: 11))
                             .foregroundStyle(.tertiary)
                             .padding(.horizontal, 22)
                             .padding(.vertical, 2)
-                    } else {
+                    } else if viewsExpanded {
                         ForEach(store.presets) { preset in
                             presetRow(preset)
                         }
@@ -265,22 +268,34 @@ struct SidebarView: View {
 
     private func groupHeader(_ text: String, expanded: Bool, toggle: (() -> Void)?,
                              add: (() -> Void)? = nil) -> some View {
-        let label = HStack(spacing: 4) {
-            if toggle != nil {
-                Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
-                    .frame(width: 9)
-            } else {
-                Color.clear.frame(width: 9, height: 8)
+        // Chevron + title is one button, the + is a second one: a button nested
+        // inside a button loses its own click on macOS.
+        HStack(spacing: 4) {
+            Button(action: { toggle?() }) {
+                HStack(spacing: 4) {
+                    if toggle != nil {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 9)
+                    } else {
+                        Color.clear.frame(width: 9, height: 8)
+                    }
+                    Text(text.uppercased())
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(0.7)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
             }
-            Text(text.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.7)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            .disabled(toggle == nil)
+            .help(toggle == nil ? "" : (expanded ? "Collapse \(text)" : "Expand \(text)"))
+
             if let add {
-                // Lives at the end of the section header, like Finder's sidebar:
-                // the place you add a thing is the place that lists them.
+                // At the end of the section header, like Finder's sidebar: the
+                // place that lists a thing is the place that adds one.
                 Button(action: add) {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .semibold))
@@ -295,17 +310,6 @@ struct SidebarView: View {
         .padding(.horizontal, 8)
         .padding(.top, 10)
         .padding(.bottom, 2)
-        .contentShape(Rectangle())
-
-        return Group {
-            if let toggle {
-                Button(action: toggle) { label }
-                    .buttonStyle(.plain)
-                    .help(expanded ? "Collapse \(text)" : "Expand \(text)")
-            } else {
-                label
-            }
-        }
     }
 
     private func row(_ item: SidebarItem, title: String? = nil, tint: Color? = nil) -> some View {
