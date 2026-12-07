@@ -755,8 +755,7 @@ struct CalendarView: View {
     /// The list of tasks with no time on the grid. It scrolls on its own, so
     /// browsing a long backlog never scrolls the calendar away underneath it.
     private var unscheduledPanel: some View {
-        let days = store.calendarScale == .day ? [store.selectedDay] : store.weekDays
-        let tasks = store.unscheduledTasks(in: days)
+        let tasks = store.unscheduledBacklog()
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {

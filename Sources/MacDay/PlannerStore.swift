@@ -1072,6 +1072,21 @@ final class PlannerStore: ObservableObject {
         UserDefaults.standard.set(current, forKey: "taskDurations")
     }
 
+    /// The whole backlog: every task without a clock time, newest first.
+    ///
+    /// Deliberately not scoped to the visible week. A list whose size changes as you
+    /// page the calendar reads as a bug even when the filtering is correct — and a
+    /// backlog is a backlog wherever you are standing.
+    func unscheduledBacklog() -> [TaskCard] {
+        guard showReminders else { return [] }
+        return filtered(allTaskCards)
+            .filter { !$0.hasTime }
+            .sorted { a, b in
+                if a.created != b.created { return a.created > b.created }
+                return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
+            }
+    }
+
     /// Tasks with no time on the grid: what the untimed rail offers up for dragging.
     /// Undated tasks are included — "someday" is the most unscheduled a task gets.
     func unscheduledTasks(in days: [Date]) -> [TaskCard] {
