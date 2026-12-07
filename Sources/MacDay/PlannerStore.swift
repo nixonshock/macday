@@ -290,6 +290,35 @@ final class PlannerStore: ObservableObject {
         reload()
     }
 
+    // MARK: - Board or list
+
+    enum CollectionLayout: String { case board, list }
+
+    private static let layoutsKey = "collectionLayouts"
+
+    private static func loadLayouts() -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: layoutsKey) as? [String: String] ?? [:]
+    }
+
+    /// Remembered per collection, not globally: a big list reads better as rows
+    /// while a small one is easier to triage on the board, and both can be true at
+    /// the same time for different lists.
+    private var layouts: [String: String] {
+        get { Self.loadLayouts() }
+        set { UserDefaults.standard.set(newValue, forKey: Self.layoutsKey) }
+    }
+
+    func layout(for item: SidebarItem) -> CollectionLayout {
+        CollectionLayout(rawValue: layouts[item.id] ?? "") ?? .board
+    }
+
+    func setLayout(_ layout: CollectionLayout, for item: SidebarItem) {
+        var current = layouts
+        current[item.id] = layout.rawValue
+        layouts = current
+        objectWillChange.send()
+    }
+
     // MARK: - Presets
 
     /// What the current screen amounts to: list, calendar scale, the three

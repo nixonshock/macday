@@ -157,6 +157,71 @@ struct TaskSectionsView: View {
     }
 }
 
+// MARK: - List layout for a task collection
+
+/// The row layout for All my tasks / a list / a tag. Same tasks as the board,
+/// grouped by due date instead of by column, because a long list reads faster as
+/// rows than as four narrow columns.
+struct TaskListView: View {
+    @EnvironmentObject var store: PlannerStore
+
+    private struct Bucket {
+        let id: String
+        let title: String
+        let test: (Date?) -> Bool
+    }
+
+    var body: some View {
+        let cards = store.sortedForList(store.filtered(store.scoped(store.allTaskCards)))
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+
+        let buckets: [Bucket] = [
+            Bucket(id: "overdue", title: "Overdue") { due in
+                guard let due else { return false }
+                return calendar.startOfDay(for: due) < today
+            },
+            Bucket(id: "today", title: "Today") { due in
+                guard let due else { return false }
+                return calendar.isDate(due, inSameDayAs: today)
+            },
+            Bucket(id: "tomorrow", title: "Tomorrow") { due in
+                guard let due else { return false }
+                return calendar.isDate(due, inSameDayAs: calendar.date(byAdding: .day, value: 1, to: today) ?? today)
+            },
+            Bucket(id: "week", title: "Next 7 days") { due in
+                guard let due else { return false }
+                let day = calendar.startOfDay(for: due)
+                return day > (calendar.date(byAdding: .day, value: 1, to: today) ?? today)
+                    && day <= (calendar.date(byAdding: .day, value: 8, to: today) ?? today)
+            },
+            Bucket(id: "later", title: "Later") { due in
+                guard let due else { return false }
+                return calendar.startOfDay(for: due) > (calendar.date(byAdding: .day, value: 8, to: today) ?? today)
+            },
+            Bucket(id: "none", title: "No date") { due in due == nil }
+        ]
+
+        var used = Set<String>()
+        var sections: [TaskSection] = []
+        for bucket in buckets {
+            let items = cards.filter { bucket.test($0.due) }
+            guard !items.isEmpty else { continue }
+            used.formUnion(items.map { $0.id })
+            sections.append(TaskSection(id: bucket.id, title: bucket.title, subtitle: nil,
+                                        tint: .secondary, cards: items, add: nil))
+        }
+        // Anything the buckets above did not claim still has to be reachable.
+        let rest = cards.filter { !used.contains($0.id) }
+        if !rest.isEmpty {
+            sections.append(TaskSection(id: "other", title: "Other", subtitle: nil,
+                                        tint: .secondary, cards: rest, add: nil))
+        }
+
+        return TaskSectionsView(sections: sections, showsDate: true, compact: true)
+    }
+}
+
 // MARK: - My day
 
 struct MyDayView: View {

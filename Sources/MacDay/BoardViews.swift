@@ -81,6 +81,18 @@ struct RootView: View {
             // entries get merged into a shared capsule that hugs their content, so
             // the first icon and the last word touch the glass edge.
             ToolbarItem(placement: .automatic) {
+                if showsLayoutToggle {
+                    Picker("Layout", selection: layoutBinding) {
+                        Image(systemName: "square.grid.2x2").tag(PlannerStore.CollectionLayout.board)
+                        Image(systemName: "list.bullet").tag(PlannerStore.CollectionLayout.list)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Show this collection as a board or as a list")
+                }
+            }
+            ToolbarItem(placement: .automatic) {
                 HStack(spacing: 8) {
                     if store.selection == .calendar {
                         Button {
@@ -188,6 +200,18 @@ struct RootView: View {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private var showsLayoutToggle: Bool {
+        switch store.selection {
+        case .allTasks, .list, .tag: return true
+        case .myDay, .next5Days, .calendar: return false
+        }
+    }
+
+    private var layoutBinding: Binding<PlannerStore.CollectionLayout> {
+        Binding(get: { store.layout(for: store.selection) },
+                set: { store.setLayout($0, for: store.selection) })
+    }
+
     private var pageSubtitle: String? {
         switch store.selection {
         case .myDay:
@@ -207,9 +231,13 @@ struct RootView: View {
         case .next5Days:
             Next5DaysView()
         case .allTasks, .list, .tag:
-            // Any.do's board is the default for every task collection; the
-            // sidebar's list/tag scope narrows the same four columns.
-            BoardView()
+            // The board is the default for every task collection; a long list can
+            // be switched to rows, and each collection remembers its own choice.
+            if store.layout(for: store.selection) == .list {
+                TaskListView()
+            } else {
+                BoardView()
+            }
         case .calendar:
             CalendarView()
         }
