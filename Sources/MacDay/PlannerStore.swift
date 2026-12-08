@@ -55,6 +55,8 @@ final class PlannerStore: ObservableObject {
     @Published private(set) var appleTagsUnavailable: String?
     /// Task shown in the inspector panel (nil = panel closed).
     @Published var inspectedTaskID: String?
+    /// Double-click destination: the centred task dialog.
+    @Published var taskDialogID: String?
     /// Non-nil while an appointment is being edited; drives the editor sheet.
     @Published var eventDraft: EventDraft?
 
@@ -969,6 +971,17 @@ final class PlannerStore: ObservableObject {
 
     func closeInspector() {
         inspectedTaskID = nil
+    }
+
+    /// The centred task dialog. One task at a time; opening it closes the rail so
+    /// the same task cannot be edited in two places at once.
+    func openTaskDialog(_ id: String) {
+        inspectedTaskID = nil
+        taskDialogID = id
+    }
+
+    func closeTaskDialog() {
+        taskDialogID = nil
     }
 
     /// Every tag in use, plus the ones on the inspected card.

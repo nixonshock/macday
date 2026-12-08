@@ -167,6 +167,15 @@ struct RootView: View {
             if store.inspectedTaskID != nil { store.closeInspector() }
         }
         .modifier(KeyboardMonitor())
+        .sheet(isPresented: Binding(
+            get: { store.taskDialogID != nil },
+            set: { if !$0 { store.closeTaskDialog() } }
+        )) {
+            if let id = store.taskDialogID {
+                TaskDialog(taskID: id)
+                    .environmentObject(store)
+            }
+        }
     }
 
     private var main: some View {
@@ -550,7 +559,7 @@ struct TaskCardView: View {
             }
         }
         .onHover { ui.hovering = $0 }
-        .onTapGesture(count: 2) { store.openInspector(task.id) }
+        .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
         .draggable(task.id) {
             Text(task.title)
                 .padding(10)

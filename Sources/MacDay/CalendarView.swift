@@ -549,7 +549,7 @@ struct CalendarView: View {
                     ForEach(untimed) { task in
                         stripChip(task.title, color: task.listColor, icon: "checklist")
                             .contentShape(Rectangle())
-                            .onTapGesture(count: 2) { store.openInspector(task.id) }
+                            .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
                             .contextMenu {
                                 Button("Mark Complete") { store.complete(task.id) }
                                 Button("Edit…") { store.openInspector(task.id) }
@@ -835,7 +835,7 @@ struct CalendarView: View {
         )
         .contentShape(Rectangle())
         .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
-        .onTapGesture(count: 2) { store.openInspector(task.id) }
+        .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
         .contextMenu {
             Button("Mark Complete") { store.complete(task.id) }
             Button("Edit…") { store.openInspector(task.id) }
@@ -1154,7 +1154,7 @@ struct CalendarView: View {
         .padding(.horizontal, 2)
         .contentShape(Rectangle())
         .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
-        .onTapGesture(count: 2) { store.openInspector(task.id) }
+        .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
         .contextMenu {
             Button("Mark Complete") { store.complete(task.id) }
             Button("Edit…") { store.openInspector(task.id) }
