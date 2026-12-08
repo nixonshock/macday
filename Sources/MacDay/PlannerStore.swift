@@ -1680,10 +1680,11 @@ extension PlannerStore {
     /// reminders — reminders only
     /// events — appointments only, regardless of the Calendars toggle
     func menuBarFocus() -> MenuBarFocus? {
-        if menuMode != "reminders", menuMode == "events" || showCalendars {
+        // Both filter chips are view state; the menu bar answers to everything.
+        if menuMode != "reminders" {
             if let event = upcomingMenuEvents(limit: 1).first { return focus(for: event) }
         }
-        if menuMode != "events", showReminders, let task = upcomingMenuTasks(limit: 1).first {
+        if menuMode != "events", let task = upcomingMenuTasks(limit: 1).first {
             return MenuBarFocus(
                 icon: "checklist",
                 detail: task.due.map { Self.menuDay($0) } ?? "",
@@ -1696,7 +1697,8 @@ extension PlannerStore {
 
     /// Rows for the menu bar panel.
     func menuBarRows() -> [MenuBarRow] {
-        if menuMode != "reminders", menuMode == "events" || showCalendars {
+        // Both filter chips are view state; the menu bar answers to everything.
+        if menuMode != "reminders" {
             let events = upcomingMenuEvents(limit: 3)
             if !events.isEmpty { return events.map(row(for:)) }
         }
@@ -1751,8 +1753,11 @@ extension PlannerStore {
             // `endDate` is an implicitly-unwrapped optional — unwrap before comparing.
             guard let endDate = event.endDate, endDate > now else { return false }
             if event.isAllDay && !includeAllDay { return false }
-            let id = event.calendar?.calendarIdentifier ?? ""
-            return !hiddenCalendarIDs.contains(id)
+            // Deliberately NOT filtered by hiddenCalendarIDs: the menu bar reports
+            // the whole account. Hiding a calendar, or selecting a focused View
+            // that hides it, says what the window shows - it must not make an
+            // appointment disappear from the menu bar.
+            return true
         }
         return visible
             .sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
