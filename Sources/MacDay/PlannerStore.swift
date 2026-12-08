@@ -579,6 +579,12 @@ final class PlannerStore: ObservableObject {
             withStart: start, end: end, calendars: eventCalendarFilter)
         return eventStore.events(matching: predicate)
             .filter { $0.status != .canceled }
+            // Belt and braces: the predicate takes the calendar list, but EventKit
+            // does not always honour it (delegated and shared calendars slip
+            // through), so the hidden set is applied again on what comes back.
+            .filter { event in
+                !hiddenCalendarIDs.contains(event.calendar?.calendarIdentifier ?? "")
+            }
             .map(EventCard.init(event:))
             .sorted { lhs, rhs in
                 if lhs.isAllDay != rhs.isAllDay { return lhs.isAllDay }
@@ -780,7 +786,7 @@ final class PlannerStore: ObservableObject {
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
         var seen = Set<String>()
         var found: [EventCard] = []
-        for event in windowEvents + rangeEvents {
+        for event in windowEvents + rangeEvents where isCalendarVisible(event.calendarID) {
             guard event.start < end && event.end > start else { continue }
             guard seen.insert(event.id).inserted else { continue }
             found.append(event)
