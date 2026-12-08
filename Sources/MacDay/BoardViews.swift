@@ -139,6 +139,16 @@ struct RootView: View {
         } message: { preset in
             Text("“\(preset.name)” will be removed. Your tasks and calendars are not touched.")
         }
+        // A list takes its reminders with it, so it asks — and says so plainly.
+        .alert("Delete list?", isPresented: Binding(
+            get: { store.listPendingDeletion != nil },
+            set: { if !$0 { store.listPendingDeletion = nil } }
+        ), presenting: store.listPendingDeletion) { list in
+            Button("Delete “\(list.title)”", role: .destructive) { store.confirmDeleteList() }
+            Button("Cancel", role: .cancel) { store.listPendingDeletion = nil }
+        } message: { list in
+            Text("“\(list.title)” and every reminder inside it will be deleted from Reminders, on all your devices. This cannot be undone.")
+        }
         .alert("Something went wrong", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }

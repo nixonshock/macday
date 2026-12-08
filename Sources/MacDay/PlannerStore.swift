@@ -229,6 +229,76 @@ final class PlannerStore: ObservableObject {
         return eventStore.defaultCalendarForNewReminders()
     }
 
+    // MARK: - Lists
+
+    /// Deleting a list deletes its reminders, so it always asks first.
+    @Published var listPendingDeletion: ReminderList?
+
+    /// A new Reminders list. EventKit cannot create a list inside iCloud, so the
+    /// list lands in the local store and Reminders shows it under "On My Mac".
+    @discardableResult
+    func createList(named name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let calendar = EKCalendar(for: .reminder, eventStore: eventStore)
+        calendar.title = trimmed
+        guard let source = eventStore.sources.first(where: { $0.sourceType == .local })
+                ?? eventStore.defaultCalendarForNewReminders()?.source else {
+            errorMessage = "No Reminders account is available to create a list in."
+            return nil
+        }
+        calendar.source = source
+        do {
+            try eventStore.saveCalendar(calendar, commit: true)
+        } catch {
+            errorMessage = "Could not create the list: \(error.localizedDescription)"
+            return nil
+        }
+        loadCalendars()
+        reload()
+        return calendar.calendarIdentifier
+    }
+
+    func renameList(_ id: String, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let calendar = eventStore.calendar(withIdentifier: id),
+              calendar.title != trimmed else { return }
+        calendar.title = trimmed
+        do {
+            try eventStore.saveCalendar(calendar, commit: true)
+        } catch {
+            errorMessage = "Could not rename the list: \(error.localizedDescription)"
+            return
+        }
+        loadCalendars()
+        reload()
+    }
+
+    func requestDeleteList(_ list: ReminderList) {
+        listPendingDeletion = list
+    }
+
+    func confirmDeleteList() {
+        guard let list = listPendingDeletion,
+              let calendar = eventStore.calendar(withIdentifier: list.id) else {
+            listPendingDeletion = nil
+            return
+        }
+        if selection == .list(list.id) { selection = .myDay }
+        do {
+            try eventStore.removeCalendar(calendar, commit: true)
+        } catch {
+            errorMessage = "Could not delete the list: \(error.localizedDescription)"
+            listPendingDeletion = nil
+            return
+        }
+        listPendingDeletion = nil
+        loadCalendars()
+        reload()
+    }
+
     // MARK: - Calendar visibility
 
     func isCalendarVisible(_ id: String) -> Bool {

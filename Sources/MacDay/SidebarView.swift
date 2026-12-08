@@ -72,10 +72,14 @@ struct SidebarView: View {
     private enum ViewPrompt: Identifiable {
         case create
         case rename(ViewPreset)
+        case newList
+        case renameList(ReminderList)
         var id: String {
             switch self {
             case .create: return "create"
             case .rename(let preset): return preset.id.uuidString
+            case .newList: return "newList"
+            case .renameList(let list): return "list-" + list.id
             }
         }
     }
@@ -114,12 +118,28 @@ struct SidebarView: View {
                         }
                     }
 
-                    if !store.lists.isEmpty {
-                        groupHeader("My Lists", expanded: store.listsExpanded,
-                                    toggle: { store.toggleListsSection() })
-                        if store.listsExpanded {
+                    // Always present, like Views: the header's + is the only way
+                    // to create a list, so it cannot live behind "is not empty".
+                    groupHeader("My Lists", expanded: store.listsExpanded,
+                                toggle: { store.toggleListsSection() },
+                                add: {
+                                    promptName = ""
+                                    prompt = .newList
+                                })
+                    if store.listsExpanded {
+                        if store.lists.isEmpty {
+                            Text("No lists yet")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 22)
+                                .padding(.vertical, 2)
+                        } else {
                             ForEach(store.lists) { list in
-                                row(.list(list.id), title: list.title, tint: list.color)
+                                ListRow(list: list,
+                                        onRename: {
+                                            promptName = list.title
+                                            prompt = .renameList(list)
+                                        })
                             }
                         }
                     }
@@ -216,8 +236,12 @@ struct SidebarView: View {
     }
 
     private var promptTitle: String {
-        if case .rename(let preset)? = prompt { return "Rename “\(preset.name)”" }
-        return "New View"
+        switch prompt {
+        case .rename(let preset)?: return "Rename “\(preset.name)”"
+        case .renameList(let list)?: return "Rename “\(list.title)”"
+        case .newList?: return "New List"
+        default: return "New View"
+        }
     }
 
     private func commitPrompt() {
@@ -226,6 +250,10 @@ struct SidebarView: View {
             store.createPreset(named: promptName)
         case .rename(let preset):
             store.renamePreset(preset.id, to: promptName)
+        case .newList:
+            store.createList(named: promptName)
+        case .renameList(let list):
+            store.renameList(list.id, to: promptName)
         case .none:
             break
         }
@@ -450,5 +478,83 @@ private struct ViewRow: View {
             dragging: $dragging,
             store: store
         ))
+    }
+}
+
+/// One row in My Lists: click to select, ellipsis on hover to rename or delete.
+/// The delete asks first, in a window-level alert, because it takes the list's
+/// reminders with it.
+private struct ListRow: View {
+    let list: ReminderList
+    let onRename: () -> Void
+
+    @EnvironmentObject var store: PlannerStore
+    @State private var hovering = false
+
+    private var selected: Bool { store.selection == .list(list.id) }
+    private var count: Int { store.count(for: .list(list.id)) }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button {
+                store.selection = .list(list.id)
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(list.color)
+                        .frame(width: 8, height: 8)
+                        .frame(width: 14)
+
+                    Text(list.title)
+                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer(minLength: 4)
+
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
+                    }
+                }
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(selected ? Color.accentColor : Color.clear)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                Button("Rename…", action: onRename)
+                Divider()
+                Button("Delete List…", role: .destructive) { store.requestDeleteList(list) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .opacity(hovering ? 1 : 0)
+            .help("Rename or delete this list")
+        }
+        .padding(.vertical, 1)
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(hovering ? Color.primary.opacity(0.04) : Color.clear)
+        )
+        .onHover { hovering = $0 }
+        .padding(.horizontal, 2)
     }
 }
