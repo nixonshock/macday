@@ -60,3 +60,44 @@ struct PresetRowDropDelegate: DropDelegate {
         if drop != next { drop = next }
     }
 }
+
+/// Where a dragged list would land: the row under the pointer, and whether it goes
+/// above or below that row's midpoint. Mirrors the view reorder, with String ids
+/// because a list is keyed by its EventKit identifier.
+struct ListDropTarget: Equatable {
+    let id: String
+    let above: Bool
+}
+
+struct ListRowDropDelegate: DropDelegate {
+    let targetID: String
+    @Binding var drop: ListDropTarget?
+    @Binding var dragging: String?
+    let store: PlannerStore
+
+    func dropEntered(info: DropInfo) { update(info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        update(info)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if drop?.id == targetID { drop = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { drop = nil; dragging = nil }
+        guard let moving = dragging, moving != targetID,
+              let target = drop, target.id == targetID,
+              let targetIndex = store.lists.firstIndex(where: { $0.id == targetID })
+        else { return false }
+        store.moveList(moving, toIndex: target.above ? targetIndex : targetIndex + 1)
+        return true
+    }
+
+    private func update(_ info: DropInfo) {
+        let next = ListDropTarget(id: targetID, above: info.location.y < 13)
+        if drop != next { drop = next }
+    }
+}

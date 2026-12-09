@@ -85,6 +85,8 @@ struct SidebarView: View {
     }
     @AppStorage("viewsExpanded") private var viewsExpanded = true
     @State private var prompt: ViewPrompt?
+    @State private var listDrop: ListDropTarget?
+    @State private var draggingList: String?
     @State private var promptName = ""
 
     var body: some View {
@@ -136,6 +138,8 @@ struct SidebarView: View {
                         } else {
                             ForEach(store.lists) { list in
                                 ListRow(list: list,
+                                        drop: $listDrop,
+                                        dragging: $draggingList,
                                         onRename: {
                                             promptName = list.title
                                             prompt = .renameList(list)
@@ -486,6 +490,8 @@ private struct ViewRow: View {
 /// reminders with it.
 private struct ListRow: View {
     let list: ReminderList
+    @Binding var drop: ListDropTarget?
+    @Binding var dragging: String?
     let onRename: () -> Void
 
     @EnvironmentObject var store: PlannerStore
@@ -555,6 +561,28 @@ private struct ListRow: View {
                 .fill(hovering ? Color.primary.opacity(0.04) : Color.clear)
         )
         .onHover { hovering = $0 }
+        .opacity(dragging == list.id ? 0.35 : 1)
+        .overlay(alignment: .top) {
+            if drop?.id == list.id, drop?.above == true {
+                Rectangle().fill(Color.accentColor).frame(height: 2).offset(y: -1)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if drop?.id == list.id, drop?.above == false {
+                Rectangle().fill(Color.accentColor).frame(height: 2).offset(y: 1)
+            }
+        }
         .padding(.horizontal, 2)
+        .help("Drag to reorder this list")
+        .onDrag {
+            dragging = list.id
+            return NSItemProvider(object: list.id as NSString)
+        }
+        .onDrop(of: ["public.utf8-plain-text"], delegate: ListRowDropDelegate(
+            targetID: list.id,
+            drop: $drop,
+            dragging: $dragging,
+            store: store
+        ))
     }
 }

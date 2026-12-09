@@ -21,6 +21,11 @@ final class PlannerStore: ObservableObject {
 
     /// Reminders lists shown in the sidebar.
     @Published private(set) var lists: [ReminderList] = []
+
+    /// EventKit has no list-ordering API, so the order the user drags into place
+    /// lives here. Unknown ids are ignored; new lists land at the bottom.
+    @Published private(set) var listOrder: [String] =
+        UserDefaults.standard.stringArray(forKey: "listOrder") ?? []
     @Published var flaggedOnly = false
 
     // MARK: - Navigation
@@ -209,9 +214,23 @@ final class PlannerStore: ObservableObject {
     // MARK: - Lists
 
     private func loadLists() {
-        let found = eventStore.calendars(for: .reminder)
+        let alphabetical = eventStore.calendars(for: .reminder)
             .map(ReminderList.init(calendar:))
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+
+        // Whatever the user has dragged into place comes first, in that order;
+        // everything else follows alphabetically. Lists that no longer exist are
+        // simply absent from the ranking and fall through to the alphabetical tail.
+        let ranks = Dictionary(uniqueKeysWithValues: listOrder.enumerated().map { ($1, $0) })
+        let found = alphabetical.enumerated().sorted { lhs, rhs in
+            let l = ranks[lhs.element.id], r = ranks[rhs.element.id]
+            switch (l, r) {
+            case let (l?, r?): return l == r ? lhs.offset < rhs.offset : l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return lhs.offset < rhs.offset
+            }
+        }.map(\.element)
         lists = found
 
         // A list the sidebar points at can disappear (deleted or renamed away).
@@ -233,6 +252,21 @@ final class PlannerStore: ObservableObject {
 
     /// Deleting a list deletes its reminders, so it always asks first.
     @Published var listPendingDeletion: ReminderList?
+
+    /// `index` is a position in the current array, before the move; the insertion
+    /// point shifts by one when the row came from above it.
+    func moveList(_ id: String, toIndex index: Int) {
+        guard let from = lists.firstIndex(where: { $0.id == id }) else { return }
+        var updated = lists
+        let moving = updated.remove(at: from)
+        var insertion = index
+        if from < index { insertion -= 1 }
+        updated.insert(moving, at: max(0, min(insertion, updated.count)))
+        guard updated.map(\.id) != lists.map(\.id) else { return }
+        lists = updated
+        listOrder = updated.map(\.id)
+        UserDefaults.standard.set(listOrder, forKey: "listOrder")
+    }
 
     /// A new Reminders list. EventKit cannot create a list inside iCloud, so the
     /// list lands in the local store and Reminders shows it under "On My Mac".
