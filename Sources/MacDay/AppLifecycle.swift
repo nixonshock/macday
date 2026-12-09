@@ -127,6 +127,7 @@ struct PreferencesView: View {
     @AppStorage("menuBarMaxLength") private var menuBarMaxLength = 20
     @AppStorage("menuBarContent") private var menuBarContent = "auto"
     @AppStorage("menuBarIncludeAllDay") private var menuBarIncludeAllDay = false
+    @AppStorage("menuBarFollowsView") private var menuBarFollowsView = false
 
     var body: some View {
         // A grouped Form rather than stacked GroupBoxes: macOS gives it the same
@@ -152,6 +153,12 @@ struct PreferencesView: View {
 
             Section {
                 Toggle("Show MacDay in the menu bar", isOn: $menuBarEnabled)
+
+                Toggle("Follow the current view", isOn: $menuBarFollowsView)
+                    .help("Off: the menu bar shows your next appointment across every calendar. "
+                          + "On: it only reads the calendars, list or tag you have selected \u{2014} "
+                          + "and falls back to everything if that view leaves nothing.")
+                    .disabled(!menuBarEnabled)
 
                 Group {
                     Toggle("Show the time", isOn: $menuBarShowsTime)

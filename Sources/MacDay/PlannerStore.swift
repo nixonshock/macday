@@ -1879,6 +1879,36 @@ extension PlannerStore {
                           tint: event.color, isEvent: true, taskID: nil, event: event)
     }
 
+    /// Settings → Menu bar → Follow the current view. Off, the menu bar answers to
+    /// the whole account; on, it answers to what the window is showing.
+    var menuBarFollowsView: Bool {
+        get { UserDefaults.standard.bool(forKey: "menuBarFollowsView") }
+        set { UserDefaults.standard.set(newValue, forKey: "menuBarFollowsView") }
+    }
+
+    /// A view can narrow the menu bar, but it must never empty it: if the scope
+    /// leaves nothing, the whole account answers instead. A status item that goes
+    /// quiet because a filter is on is worse than one showing an extra appointment.
+    private func restrictEvents(_ cards: [EventCard]) -> [EventCard] {
+        guard menuBarFollowsView else { return cards }
+        let scoped = cards.filter { !hiddenCalendarIDs.contains($0.calendarID) }
+        return scoped.isEmpty ? cards : scoped
+    }
+
+    private func restrictTasks(_ cards: [TaskCard]) -> [TaskCard] {
+        guard menuBarFollowsView else { return cards }
+        let scoped: [TaskCard]
+        switch selection {
+        case .list(let id):
+            scoped = cards.filter { $0.listID == id }
+        case .tag(let value):
+            scoped = cards.filter { $0.tags.contains(value) }
+        default:
+            return cards
+        }
+        return scoped.isEmpty ? cards : scoped
+    }
+
     private func upcomingMenuEvents(limit: Int) -> [EventCard] {
         let now = Date()
         guard let end = Calendar.current.date(byAdding: .day, value: 14, to: now) else { return [] }
@@ -1890,24 +1920,23 @@ extension PlannerStore {
             // `endDate` is an implicitly-unwrapped optional — unwrap before comparing.
             guard let endDate = event.endDate, endDate > now else { return false }
             if event.isAllDay && !includeAllDay { return false }
-            // Deliberately NOT filtered by hiddenCalendarIDs: the menu bar reports
-            // the whole account. Hiding a calendar, or selecting a focused View
-            // that hides it, says what the window shows - it must not make an
-            // appointment disappear from the menu bar.
+            // Hidden calendars are applied later, and only when Settings says the
+            // menu bar should follow the view. By default the bar reports the whole
+            // account: a view that hides a calendar says what the window shows, and
+            // must not make an appointment disappear from the menu bar.
             return true
         }
-        return visible
+        let sorted = visible
             .sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
-            .prefix(limit)
             .map(EventCard.init(event:))
+        return Array(restrictEvents(sorted).prefix(limit))
     }
 
     private func upcomingMenuTasks(limit: Int) -> [TaskCard] {
-        allTaskCards
+        let sorted = allTaskCards
             .filter { $0.due != nil }
             .sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
-            .prefix(limit)
-            .map { $0 }
+        return Array(restrictTasks(sorted).prefix(limit))
     }
 
     static func menuTime(_ date: Date) -> String {

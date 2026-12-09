@@ -17,6 +17,7 @@ final class StatusBarController: NSObject, ObservableObject, NSPopoverDelegate {
     private var localMonitor: Any?
     private var globalMonitor: Any?
     private var storeObserver: AnyCancellable?
+    private var defaultsObserver: NSObjectProtocol?
 
     private var enabled: Bool { UserDefaults.standard.object(forKey: "menuBarEnabled") as? Bool ?? true }
     private var showsTitle: Bool { UserDefaults.standard.object(forKey: "menuBarShowsTitle") as? Bool ?? true }
@@ -49,6 +50,15 @@ final class StatusBarController: NSObject, ObservableObject, NSPopoverDelegate {
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.refreshTitle() }
             }
+
+        // "Follow the current view" is a UserDefaults flag, and the 30-second tick
+        // is too slow to feel like a switch: re-read the title the moment a
+        // setting changes.
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.refreshTitle()
+        }
 
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             self?.refreshTitle()
