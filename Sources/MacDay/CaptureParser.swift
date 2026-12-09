@@ -318,7 +318,7 @@ enum CaptureParser {
     }
 
     private static func removing(_ pattern: NSRegularExpression, from text: String) -> String {
-        removing(pattern.matches(in: text, range: fullRange(text)), from: text)
+        removing(pattern.matches(in: text, range: fullRange(text)).map { $0.range }, from: text)
     }
 
     private static func removing(_ ranges: [NSRange], from text: String) -> String {
