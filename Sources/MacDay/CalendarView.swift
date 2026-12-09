@@ -610,6 +610,15 @@ struct CalendarView: View {
         .frame(width: gutter)
     }
 
+    /// Where the "now" line sits, or nil when the current time is outside the
+    /// hours the grid draws.
+    private func nowOffset(_ date: Date) -> CGFloat? {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        let minutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        guard minutes >= startHour * 60, minutes <= endHour * 60 else { return nil }
+        return CGFloat(minutes - startHour * 60) * (rowHeight / 60)
+    }
+
     private func hourLabel(_ hour: Int) -> String {
         let suffix = hour < 12 ? "AM" : "PM"
         let display = hour % 12 == 0 ? 12 : hour % 12
@@ -653,6 +662,19 @@ struct CalendarView: View {
                         .frame(width: max(44, columnWidth - 2))
                         .offset(x: columnWidth * CGFloat(placed.column) + 1,
                                 y: offsetY(placed.card.start, on: day))
+                }
+            }
+        }
+        // "Now" — the one line that makes a day column readable at a glance. Red
+        // like Calendar.app, redrawn on the minute, and hit-testing off so it can
+        // never steal a click meant for a block underneath it.
+        .overlay(alignment: .topLeading) {
+            if isToday {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    if let y = nowOffset(context.date) {
+                        NowLine(tint: .red)
+                            .offset(y: y)
+                    }
                 }
             }
         }
@@ -1118,8 +1140,7 @@ struct CalendarView: View {
 
         return VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .top, spacing: 3) {
-                Image(systemName: "checklist")
-                    .font(.system(size: 8, weight: .bold))
+                CompletionBox(tint: task.listColor) { store.complete(task.id) }
                     .padding(.top, 1)
                 Text(task.title)
                     .font(.system(size: 10, weight: .semibold))
@@ -1235,5 +1256,55 @@ struct CalendarView: View {
                 store.addTask(capture, fallbackDue: day, listID: nil, repeatRule: repeatRule)
             }
         }
+    }
+}
+
+/// Apple Calendar's affordance for a task: a hollow circle you click to complete.
+/// A checklist glyph is decoration; a circle is a control, and the difference is
+/// the whole point of putting it in the block.
+private struct CompletionBox: View {
+    let tint: Color
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .strokeBorder(tint.opacity(hovering ? 0.95 : 0.7),
+                                  lineWidth: 1.3)
+                    .frame(width: 11, height: 11)
+                if hovering {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 6, weight: .heavy))
+                        .foregroundStyle(tint)
+                }
+            }
+            .frame(width: 13, height: 13)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Mark complete")
+        .accessibilityLabel("Mark complete")
+    }
+}
+
+/// The current-time rule: a dot on the column edge, a hairline across it.
+private struct NowLine: View {
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Circle()
+                .fill(tint)
+                .frame(width: 6, height: 6)
+            Rectangle()
+                .fill(tint)
+                .frame(height: 1.5)
+        }
+        .offset(x: -3)
+        .allowsHitTesting(false)
     }
 }
