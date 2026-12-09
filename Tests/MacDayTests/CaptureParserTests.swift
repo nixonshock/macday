@@ -183,7 +183,7 @@ final class CaptureParserTests: XCTestCase {
         // "#work/#de5" is not valid tag syntax; the second hash still marks a tag
         // as long as it starts a word.
         let result = parse("#work/#de5")
-        XCTAssertEqual(result.tags, ["work/", "de5"])
+        XCTAssertEqual(result.tags, ["work", "de5"])
     }
 
     func testTagInsideSentence() {

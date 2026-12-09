@@ -40,8 +40,9 @@ enum CaptureParser {
         //    because "issue #42" is an issue, not a label.
         if let pattern = regex("(?<!\\S)#([A-Za-z][A-Za-z0-9_/-]*)") {
             for match in pattern.matches(in: text, range: fullRange(text)) {
-                let name = (text as NSString).substring(with: match.range(at: 1)).lowercased()
-                if !tags.contains(name) { tags.append(name) }
+                var name = (text as NSString).substring(with: match.range(at: 1)).lowercased()
+                while name.hasSuffix("/") { name.removeLast() }
+                if !name.isEmpty, !tags.contains(name) { tags.append(name) }
             }
             text = removing(pattern, from: text)
         }
