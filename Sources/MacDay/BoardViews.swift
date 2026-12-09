@@ -423,7 +423,8 @@ struct ColumnView: View {
                 .font(.system(size: 13))
                 .focused($fieldFocused)
                 .onSubmit {
-                    store.addTask(title: ui.newTitle, to: column)
+                    store.addTask(CaptureParser.parse(ui.newTitle),
+                                  fallbackDue: store.bounds.targetDate(for: column), listID: nil)
                     ui.newTitle = ""
                     fieldFocused = true
                 }

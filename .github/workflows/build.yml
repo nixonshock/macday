@@ -23,6 +23,11 @@ jobs:
           swift --version
           xcodebuild -version
 
+      # The parser corpus runs first and fails the job: a regression in date
+      # understanding must never reach a DMG.
+      - name: Test (capture parser)
+        run: swift test
+
       - name: Build (release)
         run: swift build -c release
 

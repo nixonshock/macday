@@ -9,7 +9,9 @@ final class AddFieldState: ObservableObject {
 
 struct InlineAddTask: View {
     var placeholder: String = "Add task"
-    let commit: (String, ReminderRepeat?) -> Void
+    /// Hands back what the line actually said, so "call mom tomorrow 9am #family"
+    /// arrives with a due date, a clock and a tag instead of just a longer title.
+    let commit: (ParsedCapture, ReminderRepeat?) -> Void
 
     @StateObject private var ui = AddFieldState()
     @FocusState private var focused: Bool
@@ -17,7 +19,25 @@ struct InlineAddTask: View {
     /// should not mean picking "Every week" three times.
     @State private var repeatChoice: ReminderRepeat?
 
+    /// What the line means, restated above the field. Silent while the line is a
+    /// plain title, because a preview that always says something is noise.
+    private var parsed: ParsedCapture { CaptureParser.parse(ui.text) }
+
+    private var previewText: String {
+        var parts: [String] = []
+        if let due = parsed.due {
+            parts.append(due.formatted(date: .abbreviated,
+                                       time: parsed.hasTime ? .shortened : .omitted))
+        }
+        if !parsed.tags.isEmpty {
+            parts.append(parsed.tags.map { "#" + $0 }.joined(separator: " "))
+        }
+        if parsed.priority != .none { parts.append(parsed.priority.title) }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
         HStack(spacing: 8) {
             Image(systemName: "plus.circle")
                 .font(.system(size: 16))
@@ -27,9 +47,9 @@ struct InlineAddTask: View {
                 .font(.system(size: 13))
                 .focused($focused)
                 .onSubmit {
-                    let value = ui.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !value.isEmpty else { return }
-                    commit(value, repeatChoice)
+                    let parsed = CaptureParser.parse(ui.text)
+                    guard !parsed.title.isEmpty else { return }
+                    commit(parsed, repeatChoice)
                     ui.text = ""
                     focused = true
                 }
@@ -71,6 +91,20 @@ struct InlineAddTask: View {
                   ? "Make this reminder repeat"
                   : "Repeats: the next one is created when you complete this one")
         }
+
+        if parsed.carriesMetadata {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.system(size: 9, weight: .semibold))
+                Text(previewText)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.leading, 26)
+            .accessibilityLabel("Will be saved with: " + previewText)
+        }
+        }
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,7 +125,7 @@ struct TaskSection: Identifiable {
     let subtitle: String?
     let tint: Color
     let cards: [TaskCard]
-    let add: ((String, ReminderRepeat?) -> Void)?
+    let add: ((ParsedCapture, ReminderRepeat?) -> Void)?
 }
 
 struct CollectionHeader: View {
@@ -261,9 +295,9 @@ struct TaskListView: View {
             sections.append(TaskSection(
                 id: bucket.id, title: bucket.title, subtitle: nil,
                 tint: .secondary, cards: items,
-                add: { title, repeatRule in
-                    store.addTask(title: title, due: due(for: bucket.id), listID: nil,
-                                  tag: store.captureTag, repeatRule: repeatRule)
+                add: { capture, repeatRule in
+                    store.addTask(capture, fallbackDue: due(for: bucket.id),
+                                  listID: nil, repeatRule: repeatRule)
                 }))
         }
         // Anything the buckets above did not claim still has to be reachable.
@@ -292,8 +326,8 @@ struct MyDayView: View {
             subtitle: nil,
             tint: .accentColor,
             cards: cards,
-            add: { title, repeatRule in
-                store.addTask(title: title, due: day, listID: nil, repeatRule: repeatRule)
+            add: { capture, repeatRule in
+                store.addTask(capture, fallbackDue: day, listID: nil, repeatRule: repeatRule)
             }
         )
 
@@ -382,8 +416,8 @@ struct DayColumnView: View {
                 .padding(.horizontal, 10)
             }
 
-            InlineAddTask(placeholder: "Add task") { title, repeatRule in
-                store.addTask(title: title, due: day, listID: nil, repeatRule: repeatRule)
+            InlineAddTask(placeholder: "Add task") { capture, repeatRule in
+                store.addTask(capture, fallbackDue: day, listID: nil, repeatRule: repeatRule)
             }
             .padding(10)
         }
@@ -421,8 +455,8 @@ struct ListDetailView: View {
             subtitle: nil,
             tint: list?.color ?? .accentColor,
             cards: cards,
-            add: { title, repeatRule in
-                store.addTask(title: title, due: nil, listID: listID, repeatRule: repeatRule)
+            add: { capture, repeatRule in
+                store.addTask(capture, fallbackDue: nil, listID: listID, repeatRule: repeatRule)
             }
         )
 

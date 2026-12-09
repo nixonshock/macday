@@ -1324,7 +1324,11 @@ final class PlannerStore: ObservableObject {
     }
 
     /// nil due date = Someday. nil listID = the sidebar's list, else Reminders' default.
-    func addTask(title: String, due: Date?, listID: String?, tag: String? = nil,
+    /// `time` is only set when the typed line carried a clock ("tomorrow 9am");
+    /// tags and priority come from CaptureParser.
+    func addTask(title: String, due: Date?, time: (hour: Int, minute: Int)? = nil,
+                 tags: [String] = [], priority: TaskPriority = .none,
+                 listID: String?, tag: String? = nil,
                  repeatRule: ReminderRepeat? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -1338,15 +1342,25 @@ final class PlannerStore: ObservableObject {
         let reminder = EKReminder(eventStore: eventStore)
         reminder.title = trimmed
         reminder.calendar = list
+        reminder.priority = priority.rawValue
         if let due {
-            reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day], from: due)
+            var comps = Calendar.current.dateComponents([.year, .month, .day], from: due)
+            if let time {
+                comps.hour = time.hour
+                comps.minute = time.minute
+            }
+            reminder.dueDateComponents = comps
         }
-        // A task typed into a tag's board carries that tag.
+        // A task typed into a tag's board carries that tag, on top of any tags the
+        // line itself spelled out.
         var inherited: String?
         if case .tag(let value) = selection { inherited = value }
-        if let tag = tag ?? inherited, !tag.isEmpty {
+        var names = tags
+        if let extra = tag ?? inherited, !extra.isEmpty { names.append(extra) }
+        let normalised = TaskMeta.normalize(names.joined(separator: ","))
+        if !normalised.isEmpty {
             var meta = TaskMeta()
-            meta.tags = [tag]
+            meta.tags = normalised
             reminder.notes = meta.notes(appendedTo: "")
         }
         save(reminder)
@@ -1356,6 +1370,25 @@ final class PlannerStore: ObservableObject {
         if let repeatRule {
             setRepeat(repeatRule, for: reminder.calendarItemIdentifier)
         }
+    }
+
+    /// Everything the capture line already worked out: title, due date (with its
+    /// clock), tags and priority. A date the line did not mention falls back to the
+    /// column the field sits in.
+    func addTask(_ capture: ParsedCapture, fallbackDue: Date?, listID: String?,
+                 repeatRule: ReminderRepeat? = nil) {
+        let cal = Calendar.current
+        var time: (hour: Int, minute: Int)?
+        if capture.hasTime, let due = capture.due {
+            time = (hour: cal.component(.hour, from: due), minute: cal.component(.minute, from: due))
+        }
+        addTask(title: capture.title,
+                due: capture.due ?? fallbackDue,
+                time: time,
+                tags: capture.tags,
+                priority: capture.priority,
+                listID: listID,
+                repeatRule: repeatRule)
     }
 
     func move(_ id: String, to column: Column) {
