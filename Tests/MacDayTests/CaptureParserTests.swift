@@ -179,11 +179,12 @@ final class CaptureParserTests: XCTestCase {
         XCTAssertEqual(result.due, date(2026, 12, 10))
     }
 
-    func testTagAfterASlashIsItsOwnTag() {
-        // "#work/#de5" is not valid tag syntax; the second hash still marks a tag
-        // as long as it starts a word.
+    func testSecondHashInOneTokenIsNotASeparateTag() {
+        // "#a/#b" is not tag syntax. The first tag swallows the slash, and the
+        // stray hash stays in the title rather than inventing a label.
         let result = parse("#work/#de5")
-        XCTAssertEqual(result.tags, ["work", "de5"])
+        XCTAssertEqual(result.tags, ["work"])
+        XCTAssertEqual(result.title, "#de5")
     }
 
     func testTagInsideSentence() {
