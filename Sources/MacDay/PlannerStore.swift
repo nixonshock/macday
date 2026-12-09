@@ -1255,6 +1255,23 @@ final class PlannerStore: ObservableObject {
         save(reminder)
     }
 
+    /// Drags a reminder to another day in the all-day lane. The date changes, the
+    /// clock time is dropped, and the alarm that carried it goes with it: the lane
+    /// means "on this day", never "at midnight".
+    func moveToDay(_ id: String, _ day: Date) {
+        guard let reminder = reminder(id) else { return }
+        for alarm in reminder.alarms ?? [] where alarm.absoluteDate != nil {
+            reminder.removeAlarm(alarm)
+        }
+        let calendar = Calendar.current
+        reminder.dueDateComponents = calendar.dateComponents([.year, .month, .day], from: day)
+        var current = taskDurations
+        current.removeValue(forKey: id)
+        taskDurations = current
+        UserDefaults.standard.set(current, forKey: "taskDurations")
+        save(reminder)
+    }
+
     /// Puts a task back in the rail: keeps the day, drops the clock time.
     func unschedule(_ id: String) {
         guard let reminder = reminder(id) else { return }

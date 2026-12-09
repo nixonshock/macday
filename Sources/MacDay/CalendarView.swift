@@ -51,6 +51,8 @@ struct CalendarView: View {
     @State private var dragToY: CGFloat?
     /// Which column a dragged task is hovering, for the landing highlight.
     @State private var taskDropDay: Date?
+    /// The all-day lane being hovered by a dragged reminder.
+    @State private var laneDropDay: Date?
     @AppStorage("calendarShowsScheduling") private var showsScheduling = false
     @EnvironmentObject var store: PlannerStore
 
@@ -549,6 +551,9 @@ struct CalendarView: View {
                     ForEach(untimed) { task in
                         untimedChip(task)
                             .contentShape(Rectangle())
+                            // Drag to another day up here, or down into the grid to
+                            // give it a time.
+                            .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
                             .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
                             .contextMenu {
                                 Button("Mark Complete") { store.complete(task.id) }
@@ -556,7 +561,9 @@ struct CalendarView: View {
                                 Divider()
                                 Button("Delete", role: .destructive) { store.delete(task.id) }
                             }
-                            .help("Double-click to edit")
+                            .help(task.title
+                                  + " · drag to another day, or down into the grid to give it a time"
+                                  + " · double-click to edit")
                     }
                     if allDay.isEmpty && untimed.isEmpty {
                         Color.clear.frame(height: 4)
@@ -564,9 +571,41 @@ struct CalendarView: View {
                 }
                 .padding(.horizontal, 2)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(laneDropDay == day ? Color.accentColor.opacity(0.12) : Color.clear)
+                )
+                .contentShape(Rectangle())
+                .onDrop(of: [UTType.text], isTargeted: Binding(
+                    get: { laneDropDay == day },
+                    set: { hovering in
+                        if hovering {
+                            laneDropDay = day
+                        } else if laneDropDay == day {
+                            laneDropDay = nil
+                        }
+                    }
+                )) { providers, _ in
+                    dragTaskID(from: providers) { id in
+                        store.moveToDay(id, day)
+                    }
+                }
             }
         }
         .padding(.bottom, 4)
+    }
+
+    /// Reads the "task:<id>" payload a block or chip carries, and runs the move once
+    /// the drag has handed it over.
+    private func dragTaskID(from providers: [NSItemProvider],
+                            then move: @escaping (String) -> Void) -> Bool {
+        guard let provider = providers.first else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { value, _ in
+            guard let text = value as? String, text.hasPrefix("task:") else { return }
+            let id = String(text.dropFirst("task:".count))
+            DispatchQueue.main.async { move(id) }
+        }
+        return true
     }
 
     /// A reminder with no clock time, sitting in the all-day lane. Same chip shape
