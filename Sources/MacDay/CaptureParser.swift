@@ -301,7 +301,17 @@ enum CaptureParser {
         }
         let matches = detector.matches(in: text, range: fullRange(text))
         guard let match = matches.first, let date = match.date else { return nil }
-        return (calendar.startOfDay(for: date), match.range)
+
+        // The detector is greedy: for "dinner 12/20/2026" it matches "dinner" too,
+        // so the removal is narrowed to start at the first digit.
+        let matched = (text as NSString).substring(with: match.range)
+        var lead = 0
+        if let digit = matched.range(of: "[0-9]", options: .regularExpression) {
+            lead = matched.distance(from: matched.startIndex, to: digit.lowerBound)
+        }
+        let narrowed = NSRange(location: match.range.location + lead,
+                               length: match.range.length - lead)
+        return (calendar.startOfDay(for: date), narrowed)
         #else
         return nil
         #endif

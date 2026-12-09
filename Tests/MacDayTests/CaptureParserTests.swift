@@ -173,10 +173,17 @@ final class CaptureParserTests: XCTestCase {
     }
 
     func testNestedTagAndDuplicates() {
-        let result = parse("review #work/#de5 #work tomorrow")
+        let result = parse("review #work/de5 #work tomorrow")
         XCTAssertEqual(result.tags, ["work/de5", "work"])
         XCTAssertEqual(result.title, "review")
         XCTAssertEqual(result.due, date(2026, 12, 10))
+    }
+
+    func testTagAfterASlashIsItsOwnTag() {
+        // "#work/#de5" is not valid tag syntax; the second hash still marks a tag
+        // as long as it starts a word.
+        let result = parse("#work/#de5")
+        XCTAssertEqual(result.tags, ["work/", "de5"])
     }
 
     func testTagInsideSentence() {
