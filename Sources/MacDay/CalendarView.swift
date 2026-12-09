@@ -547,7 +547,7 @@ struct CalendarView: View {
                             }
                     }
                     ForEach(untimed) { task in
-                        stripChip(task.title, color: task.listColor, icon: "checklist")
+                        untimedChip(task)
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
                             .contextMenu {
@@ -567,6 +567,26 @@ struct CalendarView: View {
             }
         }
         .padding(.bottom, 4)
+    }
+
+    /// A reminder with no clock time, sitting in the all-day lane. Same chip shape
+    /// as an all-day event, but the leading mark is a control you can click to
+    /// complete — the block rows and the lane must not disagree about that.
+    private func untimedChip(_ task: TaskCard) -> some View {
+        HStack(spacing: 4) {
+            LaneCircle { store.complete(task.id) }
+            Text(task.title)
+                .font(.system(size: 9, weight: .medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(task.listColor.opacity(0.85))
+        )
     }
 
     private func stripChip(_ title: String, color: Color, icon: String?) -> some View {
@@ -1306,5 +1326,34 @@ private struct NowLine: View {
         }
         .offset(x: -3)
         .allowsHitTesting(false)
+    }
+}
+
+/// The completion ring on an all-day chip. White on the coloured fill, because the
+/// chip is already the task's colour — a tinted ring would vanish into it.
+private struct LaneCircle: View {
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .strokeBorder(Color.white.opacity(hovering ? 1 : 0.8), lineWidth: 1)
+                    .frame(width: 9, height: 9)
+                if hovering {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 5.5, weight: .black))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 12, height: 12)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Mark complete")
+        .accessibilityLabel("Mark complete")
     }
 }
