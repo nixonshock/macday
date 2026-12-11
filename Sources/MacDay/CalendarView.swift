@@ -526,7 +526,15 @@ struct CalendarView: View {
     }
 
     private func allDayRow(days: [Date]) -> some View {
-        HStack(alignment: .top, spacing: 0) {
+        // The band needs a real height, not "as tall as its chips": an empty lane is
+        // exactly where you want to drop a reminder onto a day, and a 4 pt strip was
+        // not a target. Fixed height also keeps `maxHeight: .infinity` on the day
+        // cells from stretching the band over the whole grid.
+        let rows = days.map { store.allDayEventsOn($0).count + store.untimedTasksOn($0).count }
+            .max() ?? 0
+        let laneHeight = max(26, CGFloat(rows) * 17 + 8)
+
+        return HStack(alignment: .top, spacing: 0) {
             Text("all-day")
                 .font(.system(size: 8, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -570,7 +578,9 @@ struct CalendarView: View {
                     }
                 }
                 .padding(.horizontal, 2)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                // Fills the band, so the blank space under the last chip still
+                // belongs to this day and still accepts a drop.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(laneDropDay == day ? Color.accentColor.opacity(0.12) : Color.clear)
@@ -592,6 +602,7 @@ struct CalendarView: View {
                 }
             }
         }
+        .frame(height: laneHeight, alignment: .top)
         .padding(.bottom, 4)
     }
 
