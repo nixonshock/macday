@@ -562,7 +562,12 @@ struct CalendarView: View {
                             // Drag to another day up here, or down into the grid to
                             // give it a time.
                             .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
-                            .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
+                            // Simultaneous, not onTapGesture: a double-tap recogniser
+                            // holds the mouse down waiting for a second click, which
+                            // cancels the drag before it begins.
+                            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                                store.openTaskDialog(task.id)
+                            })
                             .contextMenu {
                                 Button("Mark Complete") { store.complete(task.id) }
                                 Button("Edit…") { store.openInspector(task.id) }
@@ -927,7 +932,9 @@ struct CalendarView: View {
         )
         .contentShape(Rectangle())
         .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
-        .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            store.openTaskDialog(task.id)
+        })
         .contextMenu {
             Button("Mark Complete") { store.complete(task.id) }
             Button("Edit…") { store.openInspector(task.id) }
@@ -1245,7 +1252,9 @@ struct CalendarView: View {
         .padding(.horizontal, 2)
         .contentShape(Rectangle())
         .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
-        .onTapGesture(count: 2) { store.openTaskDialog(task.id) }
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            store.openTaskDialog(task.id)
+        })
         .contextMenu {
             Button("Mark Complete") { store.complete(task.id) }
             Button("Edit…") { store.openInspector(task.id) }
