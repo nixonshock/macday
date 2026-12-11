@@ -561,7 +561,9 @@ struct CalendarView: View {
                             .contentShape(Rectangle())
                             // Drag to another day up here, or down into the grid to
                             // give it a time.
-                            .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
+                            // The same pipeline the board uses: .draggable hands the
+                            // drop a plain id, no NSItemProvider to fail to load.
+                            .draggable(task.id)
                             // Simultaneous, not onTapGesture: a double-tap recogniser
                             // holds the mouse down waiting for a second click, which
                             // cancels the drag before it begins.
@@ -591,37 +593,21 @@ struct CalendarView: View {
                         .fill(laneDropDay == day ? Color.accentColor.opacity(0.12) : Color.clear)
                 )
                 .contentShape(Rectangle())
-                .onDrop(of: [UTType.text], isTargeted: Binding(
-                    get: { laneDropDay == day },
-                    set: { hovering in
-                        if hovering {
-                            laneDropDay = day
-                        } else if laneDropDay == day {
-                            laneDropDay = nil
-                        }
-                    }
-                )) { providers, _ in
-                    dragTaskID(from: providers) { id in
-                        store.moveToDay(id, day)
+                .dropDestination(for: String.self) { ids, _ in
+                    guard let id = ids.first else { return false }
+                    store.moveToDay(id, day)
+                    return true
+                } isTargeted: { hovering in
+                    if hovering {
+                        laneDropDay = day
+                    } else if laneDropDay == day {
+                        laneDropDay = nil
                     }
                 }
             }
         }
         .frame(height: laneHeight, alignment: .top)
         .padding(.bottom, 4)
-    }
-
-    /// Reads the "task:<id>" payload a block or chip carries, and runs the move once
-    /// the drag has handed it over.
-    private func dragTaskID(from providers: [NSItemProvider],
-                            then move: @escaping (String) -> Void) -> Bool {
-        guard let provider = providers.first else { return false }
-        _ = provider.loadObject(ofClass: NSString.self) { value, _ in
-            guard let text = value as? String, text.hasPrefix("task:") else { return }
-            let id = String(text.dropFirst("task:".count))
-            DispatchQueue.main.async { move(id) }
-        }
-        return true
     }
 
     /// A reminder with no clock time, sitting in the all-day lane. Same chip shape
@@ -767,29 +753,20 @@ struct CalendarView: View {
         // under the pointer. Blocks sit in an overlay, so they still take their
         // own double-click and this never fires underneath them.
         .contentShape(Rectangle())
-        .onDrop(of: [UTType.text], isTargeted: Binding(
-            get: { taskDropDay == day },
-            set: { hovering in
-                if hovering {
-                    taskDropDay = day
-                } else if taskDropDay == day {
-                    taskDropDay = nil
-                }
-            }
-        )) { providers, location in
-            guard let provider = providers.first else { return false }
-            _ = provider.loadObject(ofClass: NSString.self) { value, _ in
-                guard let text = value as? String, text.hasPrefix("task:") else { return }
-                let id = String(text.dropFirst("task:".count))
-                // minutesAt yields minutes since midnight, so the ceiling is the
-                // last hour of the grid, not the grid's height.
-                let latest = endHour * 60 - 30
-                let minutes = min(max(startHour * 60, snapNearest(minutesAt(location.y), to: 30)), latest)
-                DispatchQueue.main.async {
-                    store.schedule(id, on: day, atMinutes: minutes)
-                }
-            }
+        .dropDestination(for: String.self) { ids, location in
+            guard let id = ids.first else { return false }
+            // minutesAt yields minutes since midnight, so the ceiling is the last
+            // hour of the grid, not the grid's height.
+            let latest = endHour * 60 - 30
+            let minutes = min(max(startHour * 60, snapNearest(minutesAt(location.y), to: 30)), latest)
+            store.schedule(id, on: day, atMinutes: minutes)
             return true
+        } isTargeted: { hovering in
+            if hovering {
+                taskDropDay = day
+            } else if taskDropDay == day {
+                taskDropDay = nil
+            }
         }
         .overlay {
             if taskDropDay == day {
@@ -931,7 +908,7 @@ struct CalendarView: View {
                 .fill(Color.primary.opacity(0.05))
         )
         .contentShape(Rectangle())
-        .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
+        .draggable(task.id)
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             store.openTaskDialog(task.id)
         })
@@ -939,7 +916,7 @@ struct CalendarView: View {
             Button("Mark Complete") { store.complete(task.id) }
             Button("Edit…") { store.openInspector(task.id) }
         }
-        .help("Drag onto the grid to give it a time")
+        .help("Drag onto the grid to give it a time, or onto a day's all-day lane for a date with no time")
     }
 
     private func unscheduledSubtitle(_ task: TaskCard) -> String {
@@ -1251,7 +1228,7 @@ struct CalendarView: View {
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .padding(.horizontal, 2)
         .contentShape(Rectangle())
-        .onDrag { NSItemProvider(object: ("task:" + task.id) as NSString) }
+        .draggable(task.id)
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             store.openTaskDialog(task.id)
         })
