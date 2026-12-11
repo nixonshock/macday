@@ -981,12 +981,24 @@ final class PlannerStore: ObservableObject {
     }
 
     /// Tasks due that day without a time — they live in the all-day strip.
+    /// Reminders that belong to one calendar day column, with the one-day rule for
+    /// overdue items applied: an overdue reminder rides along in today's column and
+    /// is never drawn on the day it missed.
+    func calendarTasksOn(_ day: Date) -> [TaskCard] {
+        let calendar = Calendar.current
+        let isToday = calendar.isDateInToday(day)
+        return filtered(tasksOn(day, includingOverdue: isToday)).filter { card in
+            guard let due = card.due else { return true }
+            return calendar.startOfDay(for: due) >= bounds.startToday || isToday
+        }
+    }
+
     func untimedTasksOn(_ day: Date) -> [TaskCard] {
         guard showReminders else { return [] }
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
         // Overdue reminders, timed or not, ride along in today's all-day strip.
-        return filtered(tasksOn(day, includingOverdue: calendar.isDateInToday(day)))
+        return calendarTasksOn(day)
             .filter { !$0.hasTime || ($0.due ?? start) < start }
     }
 
@@ -1260,6 +1272,15 @@ final class PlannerStore: ObservableObject {
     /// means "on this day", never "at midnight".
     func moveToDay(_ id: String, _ day: Date) {
         guard let reminder = reminder(id) else { return }
+        // A drop back onto the day it already sits on must be a no-op: a stray
+        // two-pixel drag that rewrites the reminder (and drops its alarm) makes the
+        // column look like it reshuffled itself.
+        let target = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        if let comps = reminder.dueDateComponents,
+           comps.year == target.year, comps.month == target.month,
+           comps.day == target.day, comps.hour == nil {
+            return
+        }
         for alarm in reminder.alarms ?? [] where alarm.absoluteDate != nil {
             reminder.removeAlarm(alarm)
         }

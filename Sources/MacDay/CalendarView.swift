@@ -289,7 +289,7 @@ struct CalendarView: View {
     private func monthItems(_ day: Date) -> [MonthItem] {
         let isToday = calendar.isDateInToday(day)
         let events = store.eventsOn(day)
-        let tasks = store.filtered(store.tasksOn(day, includingOverdue: isToday))
+        let tasks = store.calendarTasksOn(day)
 
         var items: [MonthItem] = events.map { event in
             MonthItem(
@@ -419,7 +419,7 @@ struct CalendarView: View {
         let day = store.selectedDay
         let isToday = calendar.isDateInToday(day)
         let events = store.eventsOn(day)
-        let tasks = store.filtered(store.tasksOn(day, includingOverdue: isToday))
+        let tasks = store.calendarTasksOn(day)
 
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {

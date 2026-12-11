@@ -377,7 +377,7 @@ struct DayColumnView: View {
 
     var body: some View {
         let events = store.eventsOn(day)
-        let cards = store.filtered(store.sortedForList(store.tasksOn(day, includingOverdue: isToday)))
+        let cards = store.sortedForList(store.calendarTasksOn(day))
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
