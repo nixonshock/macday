@@ -36,6 +36,7 @@ jobs:
           set -euo pipefail
           ARCH="$(uname -m)"
           SDK="$(xcrun --show-sdk-path --sdk macosx)"
+          mkdir -p build
           xcrun swiftc -O -parse-as-library \
             -target "${ARCH}-apple-macos14.0" -sdk "$SDK" \
             -framework SwiftUI -framework WidgetKit -framework AppKit \
