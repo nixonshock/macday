@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // AppKit status item rather than a SwiftUI MenuBarExtra scene: a scene
         // cannot be added or removed at runtime, and this one is switchable.
         StatusBarController.shared.start(with: PlannerStore.shared)
+        DesktopPanelController.shared.start(with: PlannerStore.shared)
     }
 
     // The menu bar item is the point of staying alive: closing the window should
@@ -52,6 +53,12 @@ struct MacDayApp: App {
                 .disabled(store.selection != .calendar)
                 Button("Refresh") { store.refreshAccess() }
                     .keyboardShortcut("r", modifiers: .command)
+                Button(UserDefaults.standard.bool(forKey: "desktopPanelVisible")
+                       ? "Hide Desktop Panel" : "Show Desktop Panel") {
+                    UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "desktopPanelVisible"),
+                                              forKey: "desktopPanelVisible")
+                }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
             }
             CommandMenu("Go") {
                 Button("My day") { store.select(.myDay) }

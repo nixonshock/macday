@@ -128,6 +128,7 @@ struct PreferencesView: View {
     @AppStorage("menuBarContent") private var menuBarContent = "auto"
     @AppStorage("menuBarIncludeAllDay") private var menuBarIncludeAllDay = false
     @AppStorage("menuBarFollowsView") private var menuBarFollowsView = false
+    @AppStorage("desktopPanelVisible") private var desktopPanelVisible = false
 
     var body: some View {
         // A grouped Form rather than stacked GroupBoxes: macOS gives it the same
@@ -193,6 +194,17 @@ struct PreferencesView: View {
                 Text("Menu bar")
             } footer: {
                 Text("The panel behind the menu bar item always lists the next three items.")
+            }
+
+            Section {
+                Toggle("Show the desktop panel", isOn: $desktopPanelVisible)
+                    .help("A floating window with today's reminders and your next appointment. "
+                          + "Drag it anywhere; it stays where you put it and shows on every Space.")
+            } header: {
+                Text("Desktop")
+            } footer: {
+                Text("Not a Notification Centre widget \u{2014} a real always-on-top window, "
+                      + "so it needs no extra permissions and works on every Mac.")
             }
 
             Section {
