@@ -13,7 +13,9 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    # macos-latest (macOS 26) kept getting recycled before the job started — three
+    # attempts, zero steps, empty runner_name. A pinned image schedules reliably.
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
