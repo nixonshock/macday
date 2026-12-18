@@ -18,6 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A truncated or malformed Info.plist codesigns happily with a synthetic
+      # identifier and the widget silently never registers. Lint them first.
+      - name: Lint plists
+        run: plutil -lint Support/Info.plist Support/WidgetInfo.plist
+
       - name: Toolchain
         run: |
           swift --version
