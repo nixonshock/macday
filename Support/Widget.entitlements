@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- macOS drops a widget extension that is not sandboxed. A read-only exception
+         for one directory is the piece that keeps the snapshot handoff working:
+         an App Group would be the proper answer, but it needs a team id and this
+         app is signed ad-hoc. -->
+    <key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+    <array>
+        <string>/Users/Shared/MacDay/</string>
+    </array>
+</dict>
+</plist>

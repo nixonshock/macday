@@ -35,10 +35,12 @@ final class WidgetSnapshotWriter {
     private var cancellable: AnyCancellable?
     private var pending: DispatchWorkItem?
 
+    /// /Users/Shared, not Application Support: the widget extension is sandboxed
+    /// (macOS refuses an unsandboxed widget) and can only read a path named in its
+    /// entitlement file, which must be the same on every Mac. A path under the
+    /// user's home would have to hardcode the user name.
     static var fileURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("MacDay", isDirectory: true)
-            .appendingPathComponent("widget.json")
+        URL(fileURLWithPath: "/Users/Shared/MacDay/widget.json")
     }
 
     func attach(to store: PlannerStore) {

@@ -24,10 +24,10 @@ struct Snapshot: Codable {
 }
 
 enum SnapshotFile {
+    /// Must match the app writer: /Users/Shared is readable inside the sandbox
+    /// because the entitlement names exactly this directory.
     static var url: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("MacDay", isDirectory: true)
-            .appendingPathComponent("widget.json")
+        URL(fileURLWithPath: "/Users/Shared/MacDay/widget.json")
     }
 
     static func load() -> Snapshot? {
