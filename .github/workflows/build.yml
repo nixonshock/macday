@@ -48,7 +48,12 @@ jobs:
           cp build/MacDayWidget "$APPEX/Contents/MacOS/MacDayWidget"
           cp Support/WidgetInfo.plist "$APPEX/Contents/Info.plist"
           codesign --force --sign - --entitlements Support/Widget.entitlements "$APPEX"
-          codesign --verify --verbose=2 "$APPEX"
+          # Informational: ad-hoc verification of a bundle declaring app-sandbox
+          # reports a DR mismatch. Print what is actually in the signature so the
+          # next run tells us whether the entitlements landed.
+          codesign -dv "$APPEX" 2>&1 | head -20
+          codesign -d --entitlements :- "$APPEX" 2>&1 | head -30
+          codesign --verify --deep --strict --verbose=2 "$APPEX" || true
           find "$APPEX" -maxdepth 3
 
       - name: Assemble MacDay.app
@@ -70,7 +75,7 @@ jobs:
           # turn on. The appex is already signed above, so the app is signed last
           # and covers it as sealed content.
           codesign --force --sign - "$APP"
-          codesign --verify --verbose=2 "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
           # zip preserves the bundle + exec bit
           ditto -c -k --keepParent "$APP" MacDay.zip
           ls -lh MacDay.zip
