@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // cannot be added or removed at runtime, and this one is switchable.
         StatusBarController.shared.start(with: PlannerStore.shared)
         DesktopPanelController.shared.start(with: PlannerStore.shared)
+        WidgetSnapshotWriter.shared.attach(to: PlannerStore.shared)
     }
 
     // The menu bar item is the point of staying alive: closing the window should
