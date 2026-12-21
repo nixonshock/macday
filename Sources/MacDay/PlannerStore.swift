@@ -1407,9 +1407,12 @@ final class PlannerStore: ObservableObject {
         var names = tags
         if let extra = tag ?? inherited, !extra.isEmpty { names.append(extra) }
         let normalised = TaskMeta.normalize(names.joined(separator: ","))
-        if !normalised.isEmpty {
+        if !normalised.isEmpty || flaggedOnly {
             var meta = TaskMeta()
             meta.tags = normalised
+            // Typing into the Flagged filter should keep the new task in view: a
+            // board filtered to flagged items would otherwise swallow it on save.
+            meta.flagged = flaggedOnly
             reminder.notes = meta.notes(appendedTo: "")
         }
         save(reminder)
