@@ -786,28 +786,33 @@ struct CalendarView: View {
                 .frame(height: rowHeight)
             }
         }
-        // One packing pass over appointments AND time-boxed reminders, so a reminder
-        // due under a meeting is drawn beside it, half width, the way Calendar.app
-        // splits the column — it used to sit underneath the meeting's solid fill and
-        // vanish from the grid.
         .overlay(alignment: .topLeading) {
+            // Overlapping appointments split the column instead of stacking, so the
+            // one underneath is never hidden by the one on top.
             GeometryReader { geo in
                 let width = geo.size.width
                 let dayIndex = days.firstIndex(of: day) ?? 0
-                ForEach(placedBlocks(events: events, on: day)) { placed in
+                ForEach(placedEvents(events)) { placed in
                     let columnWidth = width / CGFloat(placed.columns)
-                    Group {
-                        switch placed.kind {
-                        case .event(let card):
-                            eventBlock(card, on: day, dayIndex: dayIndex,
-                                       dayCount: days.count, dayWidth: width)
-                        case .task(let task):
-                            taskBlock(task)
-                        }
-                    }
-                    .frame(width: max(44, columnWidth - 2), alignment: .topLeading)
-                    .offset(x: columnWidth * CGFloat(placed.column) + 1, y: placed.top)
+                    eventBlock(placed.card, on: day, dayIndex: dayIndex,
+                               dayCount: days.count, dayWidth: width)
+                        .frame(width: max(44, columnWidth - 2))
+                        .offset(x: columnWidth * CGFloat(placed.column) + 1,
+                                y: offsetY(placed.card.start, on: day))
                 }
+            }
+        }
+        // Time-boxed reminders float ABOVE appointments, inset from both column edges
+        // — a compact block you can still read and tick when it sits inside a long
+        // class or meeting, instead of being painted over by the event's fill. Same
+        // tinted fill + dashed outline language as before; only the layer changed.
+        .overlay(alignment: .topLeading) {
+            ForEach(store.timedTasksOn(day)) { task in
+                let height = max(24, CGFloat(store.duration(for: task.id)) * (rowHeight / 60))
+                taskBlock(task)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity)
+                    .offset(y: offsetY(task.due ?? day, on: day, height: height))
             }
         }
         // "Now" — the one line that makes a day column readable at a glance. Red
@@ -1114,80 +1119,51 @@ struct CalendarView: View {
 
     // MARK: - Overlap layout
 
-    private struct PlacedBlock: Identifiable {
-        enum Kind {
-            case event(EventCard)
-            case task(TaskCard)
-        }
-        let id: String
-        let kind: Kind
+    private struct PlacedEvent: Identifiable {
+        let card: EventCard
         let column: Int
         let columns: Int
-        let top: CGFloat
+        var id: String { card.id }
     }
 
-    /// Events and time-boxed reminders packed together: items that overlap in
-    /// time share the column instead of covering each other.
-    private func placedBlocks(events: [EventCard], on day: Date) -> [PlacedBlock] {
-        struct Raw {
-            let id: String
-            let kind: PlacedBlock.Kind
-            let start: Date
-            let end: Date
-            let top: CGFloat
-        }
-        var raw: [Raw] = []
-        for task in store.timedTasksOn(day) {
-            let minutes = store.duration(for: task.id)
-            let start = task.due ?? day
-            let height = max(24, CGFloat(minutes) * (rowHeight / 60))
-            raw.append(Raw(id: "t:" + task.id, kind: .task(task),
-                           start: start,
-                           end: start.addingTimeInterval(TimeInterval(minutes * 60)),
-                           top: offsetY(start, on: day, height: height)))
-        }
-        for event in events {
-            raw.append(Raw(id: "e:" + event.id, kind: .event(event),
-                           start: event.start, end: event.end,
-                           top: offsetY(event.start, on: day, height: blockHeight(event))))
-        }
-        raw.sort { $0.start < $1.start }
-
-        var result: [PlacedBlock] = []
-        var cluster: [Raw] = []
+    /// Groups appointments into clusters that touch in time, then gives each cluster
+    /// equal-width columns — greedy packing, so a gap in a column is reused.
+    private func placedEvents(_ events: [EventCard]) -> [PlacedEvent] {
+        let sorted = events.sorted { $0.start < $1.start }
+        var result: [PlacedEvent] = []
+        var cluster: [EventCard] = []
         var clusterEnd = Date.distantPast
 
         func flush() {
             guard !cluster.isEmpty else { return }
             var columnEnds: [Date] = []
-            var assignment: [(Raw, Int)] = []
-            for item in cluster {
-                if let index = columnEnds.firstIndex(where: { $0 <= item.start }) {
-                    columnEnds[index] = item.end
-                    assignment.append((item, index))
+            var assignment: [(EventCard, Int)] = []
+            for event in cluster {
+                if let index = columnEnds.firstIndex(where: { $0 <= event.start }) {
+                    columnEnds[index] = event.end
+                    assignment.append((event, index))
                 } else {
-                    columnEnds.append(item.end)
-                    assignment.append((item, columnEnds.count - 1))
+                    columnEnds.append(event.end)
+                    assignment.append((event, columnEnds.count - 1))
                 }
             }
             let total = max(1, columnEnds.count)
-            for (item, column) in assignment {
-                result.append(PlacedBlock(id: item.id, kind: item.kind,
-                                          column: column, columns: total, top: item.top))
+            for (event, column) in assignment {
+                result.append(PlacedEvent(card: event, column: column, columns: total))
             }
             cluster = []
         }
 
-        for item in raw {
+        for event in sorted {
             if cluster.isEmpty {
-                clusterEnd = item.end
-            } else if item.start >= clusterEnd {
+                clusterEnd = event.end
+            } else if event.start >= clusterEnd {
                 flush()
-                clusterEnd = item.end
+                clusterEnd = event.end
             } else {
-                clusterEnd = max(clusterEnd, item.end)
+                clusterEnd = max(clusterEnd, event.end)
             }
-            cluster.append(item)
+            cluster.append(event)
         }
         flush()
         return result
@@ -1337,8 +1313,15 @@ struct CalendarView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: height, alignment: .topLeading)
         .background(
+            // Opaque backdrop under the tint: over a coloured appointment the 16 %
+            // tint alone let the event's teal bleed through and the block stopped
+            // reading as its own item.
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(task.listColor.opacity(0.16))
+                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.88))
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(task.listColor.opacity(0.22))
+                )
         )
         .overlay(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
