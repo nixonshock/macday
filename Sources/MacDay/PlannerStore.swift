@@ -4,6 +4,11 @@ import EventKit
 
 /// Owns the EventKit store and the board's state.
 /// All @Published mutations happen on the main thread.
+enum EventDeletionScope {
+    case occurrence
+    case series
+}
+
 final class PlannerStore: ObservableObject {
     /// One store for the window and the status item.
     static let shared = PlannerStore()
@@ -252,6 +257,12 @@ final class PlannerStore: ObservableObject {
 
     /// Deleting a list deletes its reminders, so it always asks first.
     @Published var listPendingDeletion: ReminderList?
+
+    /// An event waiting on the delete confirmation. A recurring event has two
+    /// different answers — this occurrence, or the whole series — and the grid has
+    /// to ask before touching EventKit.
+    @Published var eventPendingDeletion: EventCard?
+    @Published private(set) var pendingEventIsRecurring = false
 
     /// `index` is a position in the current array, before the move; the insertion
     /// point shifts by one when the row came from above it.
@@ -1666,17 +1677,103 @@ extension PlannerStore {
     }
 
     /// Delete straight from a card, after the sheet-free confirm.
-    func delete(_ card: EventCard) {
-        guard let event = liveEvent(card.eventID) else {
+    /// The live EKEvent for exactly the occurrence the user clicked.
+    ///
+    /// `eventStore.event(withIdentifier:)` hands back the series master for a
+    /// recurring identifier, and `remove(master, span: .thisEvent)` silently does
+    /// nothing — that is why "Delete Event" appeared to work and changed nothing.
+    /// Match the occurrence by its start time inside the day instead.
+    private func liveOccurrence(identifier: String, start: Date, title: String) -> EKEvent? {
+        let calendar = Calendar.current
+        let dayStart = calendar.startOfDay(for: start)
+        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
+        let predicate = eventStore.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
+        let candidates = eventStore.events(matching: predicate)
+        return candidates.first { event in
+            event.eventIdentifier == identifier
+                && abs(event.startDate.timeIntervalSince(start)) < 120
+        } ?? candidates.first {
+            abs($0.startDate.timeIntervalSince(start)) < 60 && ($0.title ?? "") == title
+        }
+    }
+
+    /// Ask the window to confirm before deleting. Every delete entry point goes
+    /// through here so a recurring event never deletes the wrong thing by accident.
+    func requestDelete(_ card: EventCard) {
+        guard let event = liveEvent(card.eventID) ?? liveOccurrence(identifier: card.eventID,
+                                                                    start: card.start,
+                                                                    title: card.title) else {
             errorMessage = "That event no longer exists."
+            reload()
             return
         }
-        do {
-            try eventStore.remove(event, span: .thisEvent, commit: true)
+        pendingEventIsRecurring = event.hasRecurrenceRules
+        eventPendingDeletion = card
+    }
+
+    func cancelDeleteEvent() {
+        eventPendingDeletion = nil
+    }
+
+    /// Delete the occurrence the user picked, or the whole series.
+    func confirmDeleteEvent(scope: EventDeletionScope) {
+        guard let card = eventPendingDeletion else { return }
+        eventPendingDeletion = nil
+
+        let target: EKEvent?
+        let span: EKSpan
+        switch scope {
+        case .occurrence:
+            span = .thisEvent
+            target = liveOccurrence(identifier: card.eventID, start: card.start, title: card.title)
+                ?? liveEvent(card.eventID)
+        case .series:
+            // Removing the master with .futureEvents takes every occurrence with it,
+            // including the ones before the clicked date.
+            span = .futureEvents
+            target = (eventStore.calendarItem(withIdentifier: card.eventID) as? EKEvent)
+                ?? liveOccurrence(identifier: card.eventID, start: card.start, title: card.title)
+        }
+
+        guard let event = target else {
+            errorMessage = "That event no longer exists."
             reload()
+            return
+        }
+
+        do {
+            try eventStore.remove(event, span: span, commit: true)
         } catch {
             errorMessage = "Couldn’t delete the event: \(error.localizedDescription)"
+            return
         }
+
+        reload()
+        notifyEventChange()
+
+        // Read back: EventKit can accept a removal for a recurring occurrence and
+        // still show the event next to a stale cache, so say so instead of letting
+        // the user guess whether the click worked.
+        let calendar = Calendar.current
+        let dayStart = calendar.startOfDay(for: card.start)
+        if let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) {
+            let predicate = eventStore.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
+            let stillThere = eventStore.events(matching: predicate).contains { candidate in
+                guard candidate.eventIdentifier == card.eventID else { return false }
+                return abs(candidate.startDate.timeIntervalSince(card.start)) < 120
+            }
+            if stillThere {
+                errorMessage = scope == .series
+                    ? "The series is still on the calendar. It may belong to a shared calendar the Mac can’t change."
+                    : "That occurrence is still on the calendar. It may be a single occurrence of a series you don’t own."
+            }
+        }
+    }
+
+    func delete(_ card: EventCard) {
+        // Kept for callers that already decided (no confirmation); UI code uses
+        // requestDelete(_:) so the user gets the this-event / whole-series choice.
+        requestDelete(card)
     }
 
     /// Resolve a card from an identifier, for views that only stored the id.
@@ -1785,12 +1882,23 @@ extension PlannerStore {
     }
 
     func deleteEditingEvent() {
-        guard let draft = eventDraft,
-              let event = liveEvent(draft.eventID) else {
+        guard let draft = eventDraft else { return }
+        let span: EKSpan = (draft.isRecurring && draft.applyToFuture) ? .futureEvents : .thisEvent
+        // Same trap as the grid menu: for a recurring series the identifier resolves
+        // to the master, and .thisEvent on the master is a silent no-op. Resolve the
+        // occurrence by its start time when deleting just one.
+        let target: EKEvent?
+        if span == .futureEvents {
+            target = (eventStore.calendarItem(withIdentifier: draft.eventID) as? EKEvent)
+                ?? liveEvent(draft.eventID)
+        } else {
+            target = liveOccurrence(identifier: draft.eventID, start: draft.start, title: draft.title)
+                ?? liveEvent(draft.eventID)
+        }
+        guard let event = target else {
             eventDraft = nil
             return
         }
-        let span: EKSpan = (draft.isRecurring && draft.applyToFuture) ? .futureEvents : .thisEvent
         do {
             try eventStore.remove(event, span: span, commit: true)
             eventDraft = nil

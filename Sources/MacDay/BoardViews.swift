@@ -149,6 +149,32 @@ struct RootView: View {
         } message: { list in
             Text("“\(list.title)” and every reminder inside it will be deleted from Reminders, on all your devices. This cannot be undone.")
         }
+        // Every event delete lands here: a recurring event has two answers, and the
+        // grid menu cannot know which one the user meant.
+        .alert(store.pendingEventIsRecurring ? "Delete recurring event?" : "Delete event?",
+               isPresented: Binding(
+                   get: { store.eventPendingDeletion != nil },
+                   set: { if !$0 { store.cancelDeleteEvent() } }
+               ),
+               presenting: store.eventPendingDeletion) { card in
+            if store.pendingEventIsRecurring {
+                Button("Delete This Event", role: .destructive) {
+                    store.confirmDeleteEvent(scope: .occurrence)
+                }
+                Button("Delete All Events", role: .destructive) {
+                    store.confirmDeleteEvent(scope: .series)
+                }
+            } else {
+                Button("Delete Event", role: .destructive) {
+                    store.confirmDeleteEvent(scope: .occurrence)
+                }
+            }
+            Button("Cancel", role: .cancel) { store.cancelDeleteEvent() }
+        } message: { card in
+            Text(store.pendingEventIsRecurring
+                 ? "“\(card.title)” repeats. Delete just the one on \(card.start.formatted(date: .abbreviated, time: .shortened)), or every event in the series?"
+                 : "“\(card.title)” will be removed from your calendar.")
+        }
         .alert("Something went wrong", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }

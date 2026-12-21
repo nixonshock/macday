@@ -405,7 +405,7 @@ struct CalendarView: View {
             } else if let card = store.eventCard(withID: item.id) {
                 Button("Edit event…") { store.beginEditing(card) }
                 Divider()
-                Button("Delete Event", role: .destructive) { store.delete(card) }
+                Button("Delete Event", role: .destructive) { store.requestDelete(card) }
             }
         }
     }
@@ -668,7 +668,7 @@ struct CalendarView: View {
                 .contextMenu {
                     if event.isEditable {
                         Button("Edit event…") { store.beginEditing(event) }
-                        Button("Delete Event", role: .destructive) { store.delete(event) }
+                        Button("Delete Event", role: .destructive) { store.requestDelete(event) }
                     }
                 }
                 .help(event.title)
@@ -1256,7 +1256,7 @@ struct CalendarView: View {
             if event.isEditable {
                 Button("Edit event…") { store.beginEditing(event) }
                 Divider()
-                Button("Delete Event", role: .destructive) { store.delete(event) }
+                Button("Delete Event", role: .destructive) { store.requestDelete(event) }
             } else {
                 Text("Read-only calendar")
             }
