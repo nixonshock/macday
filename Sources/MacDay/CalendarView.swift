@@ -525,14 +525,90 @@ struct CalendarView: View {
         }
     }
 
+    /// One item in the all-day band, positioned across the whole week rather than
+    /// inside a day column. An all-day event that runs Mon–Wed is one bar that
+    /// crosses the day boundaries, the way Calendar.app draws it, instead of the
+    /// same title repeated in three columns.
+    private struct BandItem: Identifiable {
+        enum Kind {
+            case event(EventCard)
+            case task(TaskCard)
+        }
+        let id: String
+        let kind: Kind
+        let startCol: Int
+        let span: Int
+        var row: Int = 0
+    }
+
+    /// Greedy first-fit packing: events longest-first, then untimed reminders; each
+    /// item takes the first row whose whole span is free. Returns the items with
+    /// their row and the number of rows the band needs.
+    private func bandLayout(days: [Date]) -> (items: [BandItem], rows: Int) {
+        let dayCount = days.count
+        guard dayCount > 0 else { return ([], 0) }
+
+        // Pull the all-day events once per day, then merge the same id into one span.
+        let perDayEvents = days.map { store.allDayEventsOn($0) }
+        var seenEvents = Set<String>()
+        var raw: [BandItem] = []
+        for (idx, dayEvents) in perDayEvents.enumerated() {
+            for event in dayEvents where seenEvents.insert(event.id).inserted {
+                var last = idx
+                var j = idx
+                while j + 1 < dayCount,
+                      perDayEvents[j + 1].contains(where: { $0.id == event.id }) {
+                    j += 1
+                    last = j
+                }
+                raw.append(BandItem(id: "e:" + event.id, kind: .event(event),
+                                    startCol: idx, span: last - idx + 1))
+            }
+        }
+
+        var seenTasks = Set<String>()
+        for (idx, day) in days.enumerated() {
+            for task in store.untimedTasksOn(day) where seenTasks.insert(task.id).inserted {
+                raw.append(BandItem(id: "t:" + task.id, kind: .task(task), startCol: idx, span: 1))
+            }
+        }
+
+        // Longest span first so a week-long holiday sits on the top row, single-day
+        // chips fill in wherever there is room.
+        raw.sort { lhs, rhs in
+            if lhs.span != rhs.span { return lhs.span > rhs.span }
+            return lhs.startCol < rhs.startCol
+        }
+
+        var occupied: [[Bool]] = []
+        var placed: [BandItem] = []
+        for var item in raw {
+            var row = 0
+            while true {
+                if row == occupied.count {
+                    occupied.append(Array(repeating: false, count: dayCount))
+                }
+                let free = (item.startCol..<(item.startCol + item.span))
+                    .allSatisfy { !occupied[row][$0] }
+                if free { break }
+                row += 1
+            }
+            for col in item.startCol..<(item.startCol + item.span) {
+                occupied[row][col] = true
+            }
+            item.row = row
+            placed.append(item)
+        }
+        return (placed, occupied.count)
+    }
+
     private func allDayRow(days: [Date]) -> some View {
+        let layout = bandLayout(days: days)
+        let rowPitch: CGFloat = 17
         // The band needs a real height, not "as tall as its chips": an empty lane is
         // exactly where you want to drop a reminder onto a day, and a 4 pt strip was
-        // not a target. Fixed height also keeps `maxHeight: .infinity` on the day
-        // cells from stretching the band over the whole grid.
-        let rows = days.map { store.allDayEventsOn($0).count + store.untimedTasksOn($0).count }
-            .max() ?? 0
-        let laneHeight = max(26, CGFloat(rows) * 17 + 8)
+        // not a target.
+        let bandHeight = max(26, CGFloat(layout.rows) * rowPitch + 8)
 
         return HStack(alignment: .top, spacing: 0) {
             Text("all-day")
@@ -541,73 +617,82 @@ struct CalendarView: View {
                 .frame(width: gutter, alignment: .trailing)
                 .padding(.trailing, 4)
 
-            ForEach(days, id: \.self) { day in
-                let allDay = store.allDayEventsOn(day)
-                let untimed = store.untimedTasksOn(day)
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(allDay) { event in
-                        stripChip(event.title, color: event.color, icon: nil)
-                            .contentShape(Rectangle())
-                            .onTapGesture(count: 2) { store.beginEditing(event) }
-                            .contextMenu {
-                                if event.isEditable {
-                                    Button("Edit event…") { store.beginEditing(event) }
-                                    Button("Delete Event", role: .destructive) { store.delete(event) }
+            GeometryReader { geo in
+                let colW = geo.size.width / CGFloat(days.count)
+                ZStack(alignment: .topLeading) {
+                    // One drop target per day fills the band, behind the chips, so a
+                    // drop can land anywhere on a day's strip — including the gap
+                    // beside a chip and the empty rows under the last one.
+                    HStack(spacing: 0) {
+                        ForEach(days, id: \.self) { day in
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(laneDropDay == day ? Color.accentColor.opacity(0.12) : Color.clear)
+                                .frame(width: colW, height: bandHeight)
+                                .contentShape(Rectangle())
+                                .dropDestination(for: String.self) { ids, _ in
+                                    guard let id = ids.first else { return false }
+                                    store.moveToDay(id, day)
+                                    return true
+                                } isTargeted: { hovering in
+                                    if hovering {
+                                        laneDropDay = day
+                                    } else if laneDropDay == day {
+                                        laneDropDay = nil
+                                    }
                                 }
-                            }
+                        }
                     }
-                    ForEach(untimed) { task in
-                        untimedChip(task)
-                            .contentShape(Rectangle())
-                            // Drag to another day up here, or down into the grid to
-                            // give it a time.
-                            // The same pipeline the board uses: .draggable hands the
-                            // drop a plain id, no NSItemProvider to fail to load.
-                            .draggable(task.id)
-                            // Simultaneous, not onTapGesture: a double-tap recogniser
-                            // holds the mouse down waiting for a second click, which
-                            // cancels the drag before it begins.
-                            .simultaneousGesture(TapGesture(count: 2).onEnded {
-                                store.openTaskDialog(task.id)
-                            })
-                            .contextMenu {
-                                Button("Mark Complete") { store.complete(task.id) }
-                                Button("Edit…") { store.openInspector(task.id) }
-                                Divider()
-                                Button("Delete", role: .destructive) { store.delete(task.id) }
-                            }
-                            .help(task.title
-                                  + " · drag to another day, or down into the grid to give it a time"
-                                  + " · double-click to edit")
-                    }
-                    if allDay.isEmpty && untimed.isEmpty {
-                        Color.clear.frame(height: 4)
+
+                    ForEach(layout.items) { item in
+                        bandChip(item)
+                            .frame(width: max(24, colW * CGFloat(item.span) - 3), alignment: .leading)
+                            .offset(x: CGFloat(item.startCol) * colW + 1,
+                                    y: 4 + CGFloat(item.row) * rowPitch)
                     }
                 }
-                .padding(.horizontal, 2)
-                // Fills the band, so the blank space under the last chip still
-                // belongs to this day and still accepts a drop.
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(laneDropDay == day ? Color.accentColor.opacity(0.12) : Color.clear)
-                )
-                .contentShape(Rectangle())
-                .dropDestination(for: String.self) { ids, _ in
-                    guard let id = ids.first else { return false }
-                    store.moveToDay(id, day)
-                    return true
-                } isTargeted: { hovering in
-                    if hovering {
-                        laneDropDay = day
-                    } else if laneDropDay == day {
-                        laneDropDay = nil
-                    }
-                }
+                .frame(width: geo.size.width, height: bandHeight, alignment: .topLeading)
             }
+            .frame(height: bandHeight)
         }
-        .frame(height: laneHeight, alignment: .top)
+        .frame(height: bandHeight, alignment: .top)
         .padding(.bottom, 4)
+    }
+
+    @ViewBuilder
+    private func bandChip(_ item: BandItem) -> some View {
+        switch item.kind {
+        case .event(let event):
+            stripChip(event.title, color: event.color, icon: nil)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { store.beginEditing(event) }
+                .contextMenu {
+                    if event.isEditable {
+                        Button("Edit event…") { store.beginEditing(event) }
+                        Button("Delete Event", role: .destructive) { store.delete(event) }
+                    }
+                }
+                .help(event.title)
+        case .task(let task):
+            untimedChip(task)
+                .contentShape(Rectangle())
+                // Drag to another day up here, or down into the grid to give it a
+                // time. The same pipeline the board uses.
+                .draggable(task.id)
+                // Simultaneous, not onTapGesture: a double-tap recogniser holds the
+                // mouse down waiting for a second click, which cancels the drag.
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    store.openTaskDialog(task.id)
+                })
+                .contextMenu {
+                    Button("Mark Complete") { store.complete(task.id) }
+                    Button("Edit…") { store.openInspector(task.id) }
+                    Divider()
+                    Button("Delete", role: .destructive) { store.delete(task.id) }
+                }
+                .help(task.title
+                      + " · drag to another day, or down into the grid to give it a time"
+                      + " · double-click to edit")
+        }
     }
 
     /// A reminder with no clock time, sitting in the all-day lane. Same chip shape
@@ -701,40 +786,53 @@ struct CalendarView: View {
                 .frame(height: rowHeight)
             }
         }
-        // Time-boxed tasks are the under-layer: an appointment on top of one must
-        // stay readable, the way a meeting covers a plan, not the reverse.
+        // One packing pass over appointments AND time-boxed reminders, so a reminder
+        // due under a meeting is drawn beside it, half width, the way Calendar.app
+        // splits the column — it used to sit underneath the meeting's solid fill and
+        // vanish from the grid.
         .overlay(alignment: .topLeading) {
-            ForEach(store.timedTasksOn(day)) { task in
-                let height = max(24, CGFloat(store.duration(for: task.id)) * (rowHeight / 60))
-                taskBlock(task)
-                    .offset(y: offsetY(task.due ?? day, on: day, height: height))
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            // Overlapping appointments split the column instead of stacking, so the
-            // one underneath is never hidden by the one on top.
             GeometryReader { geo in
                 let width = geo.size.width
                 let dayIndex = days.firstIndex(of: day) ?? 0
-                ForEach(placedEvents(events)) { placed in
+                ForEach(placedBlocks(events: events, on: day)) { placed in
                     let columnWidth = width / CGFloat(placed.columns)
-                    eventBlock(placed.card, on: day,
-                               dayIndex: dayIndex, dayCount: days.count, dayWidth: width)
-                        .frame(width: max(44, columnWidth - 2))
-                        .offset(x: columnWidth * CGFloat(placed.column) + 1,
-                                y: offsetY(placed.card.start, on: day))
+                    Group {
+                        switch placed.kind {
+                        case .event(let card):
+                            eventBlock(card, on: day, dayIndex: dayIndex,
+                                       dayCount: days.count, dayWidth: width)
+                        case .task(let task):
+                            taskBlock(task)
+                        }
+                    }
+                    .frame(width: max(44, columnWidth - 2), alignment: .topLeading)
+                    .offset(x: columnWidth * CGFloat(placed.column) + 1, y: placed.top)
                 }
             }
         }
         // "Now" — the one line that makes a day column readable at a glance. Red
         // like Calendar.app, redrawn on the minute, and hit-testing off so it can
-        // never steal a click meant for a block underneath it.
+        // never steal a click meant for a block underneath it. The time sits in the
+        // gutter on the axis, the way Calendar.app labels it.
         .overlay(alignment: .topLeading) {
             if isToday {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     if let y = nowOffset(context.date) {
-                        NowLine(tint: .red)
-                            .offset(y: y)
+                        ZStack(alignment: .topLeading) {
+                            NowLine(tint: .red)
+                                .offset(y: y)
+                            Text(context.date.formatted(date: .omitted, time: .shortened))
+                                .font(.system(size: 8, weight: .bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 3)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Color.red))
+                                .fixedSize()
+                                .frame(width: gutter, alignment: .trailing)
+                                .padding(.trailing, 3)
+                                .offset(x: -gutter, y: y - 8)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
             }
@@ -1016,61 +1114,85 @@ struct CalendarView: View {
 
     // MARK: - Overlap layout
 
-    private struct PlacedEvent: Identifiable {
-        let card: EventCard
+    private struct PlacedBlock: Identifiable {
+        enum Kind {
+            case event(EventCard)
+            case task(TaskCard)
+        }
+        let id: String
+        let kind: Kind
         let column: Int
         let columns: Int
-        var id: String { card.id }
+        let top: CGFloat
     }
 
-    /// Groups appointments into clusters that touch in time, then gives each cluster
-    /// equal-width columns — greedy packing, so a gap in a column is reused.
-    private func placedEvents(_ events: [EventCard]) -> [PlacedEvent] {
-        let sorted = events.sorted { $0.start < $1.start }
-        var result: [PlacedEvent] = []
-        var cluster: [EventCard] = []
+    /// Events and time-boxed reminders packed together: items that overlap in
+    /// time share the column instead of covering each other.
+    private func placedBlocks(events: [EventCard], on day: Date) -> [PlacedBlock] {
+        struct Raw {
+            let id: String
+            let kind: PlacedBlock.Kind
+            let start: Date
+            let end: Date
+            let top: CGFloat
+        }
+        var raw: [Raw] = []
+        for task in store.timedTasksOn(day) {
+            let minutes = store.duration(for: task.id)
+            let start = task.due ?? day
+            let height = max(24, CGFloat(minutes) * (rowHeight / 60))
+            raw.append(Raw(id: "t:" + task.id, kind: .task(task),
+                           start: start,
+                           end: start.addingTimeInterval(TimeInterval(minutes * 60)),
+                           top: offsetY(start, on: day, height: height)))
+        }
+        for event in events {
+            raw.append(Raw(id: "e:" + event.id, kind: .event(event),
+                           start: event.start, end: event.end,
+                           top: offsetY(event.start, on: day, height: blockHeight(event))))
+        }
+        raw.sort { $0.start < $1.start }
+
+        var result: [PlacedBlock] = []
+        var cluster: [Raw] = []
         var clusterEnd = Date.distantPast
 
         func flush() {
             guard !cluster.isEmpty else { return }
             var columnEnds: [Date] = []
-            var assignment: [(EventCard, Int)] = []
-            for event in cluster {
-                if let index = columnEnds.firstIndex(where: { $0 <= event.start }) {
-                    columnEnds[index] = event.end
-                    assignment.append((event, index))
+            var assignment: [(Raw, Int)] = []
+            for item in cluster {
+                if let index = columnEnds.firstIndex(where: { $0 <= item.start }) {
+                    columnEnds[index] = item.end
+                    assignment.append((item, index))
                 } else {
-                    columnEnds.append(event.end)
-                    assignment.append((event, columnEnds.count - 1))
+                    columnEnds.append(item.end)
+                    assignment.append((item, columnEnds.count - 1))
                 }
             }
             let total = max(1, columnEnds.count)
-            for (event, column) in assignment {
-                result.append(PlacedEvent(card: event, column: column, columns: total))
+            for (item, column) in assignment {
+                result.append(PlacedBlock(id: item.id, kind: item.kind,
+                                          column: column, columns: total, top: item.top))
             }
             cluster = []
         }
 
-        for event in sorted {
+        for item in raw {
             if cluster.isEmpty {
-                clusterEnd = event.end
-            } else if event.start >= clusterEnd {
+                clusterEnd = item.end
+            } else if item.start >= clusterEnd {
                 flush()
-                clusterEnd = event.end
+                clusterEnd = item.end
             } else {
-                clusterEnd = max(clusterEnd, event.end)
+                clusterEnd = max(clusterEnd, item.end)
             }
-            cluster.append(event)
+            cluster.append(item)
         }
         flush()
         return result
     }
 
-    // MARK: - Grid maths
-
-    /// Whether a point in the column falls inside an existing block. Blocks draw
-    /// their own double-click, so the column must not also treat the tap as empty
-    /// space and start creating an event.
     private func blockCovers(_ y: CGFloat, on day: Date) -> Bool {
         for task in store.timedTasksOn(day) {
             let height = max(24, CGFloat(store.duration(for: task.id)) * (rowHeight / 60))
@@ -1360,6 +1482,7 @@ private struct NowLine: View {
                 .fill(tint)
                 .frame(height: 1.5)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .offset(x: -3)
         .allowsHitTesting(false)
     }
